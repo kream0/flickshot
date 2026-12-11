@@ -139,4 +139,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
 
     implementation(libs.mediapipe.tasks.vision)
+
+    // The engine (flick detection, game) is plain Kotlin, tested on the JVM.
+    testImplementation(libs.junit)
 }

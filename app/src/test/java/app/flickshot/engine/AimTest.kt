@@ -4,6 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 class AimTest {
 
@@ -94,6 +98,66 @@ class AimTest {
             assertEquals(m.toScreenX(u), tracker.aimX, 0.01f)
             assertEquals(m.toScreenY(v), tracker.aimY, 0.01f)
         }
+    }
+
+    /** Worst distance (in screen widths) between the crosshair and the thumb on screen during a sweep. */
+    private fun sweepTrail(vertical: Boolean, screensPerSecond: Float, fps: Int = 30): Float {
+        val aim = AimConfig(source = AimSource.THUMB, screenAspect = phone)
+        val tracker = HandTracker(FlickConfig(), aim)
+        val hand = SyntheticHand(7, 0.001f)
+        val m = aim.mapping(hand.aspect)
+        var worst = 0f
+        var t = 0.0
+        while (t <= 2500) {
+            val ms = t.toLong()
+            val p = if (ms < 300) 0f else min(screensPerSecond * (ms - 300) / 1000f, 0.8f)
+            val sx = if (vertical) 0.5f else 0.1f + p
+            val sy = if (vertical) 0.1f + p else 0.5f
+            hand.putThumbAt(m.toImageX(sx), m.toImageY(sy))
+            tracker.update(ms, hand.frame(ms))
+            if (ms > 300 && p < 0.8f) {
+                worst = max(worst, hypot(tracker.aimX - sx, (tracker.aimY - sy) / phone))
+            }
+            t += 1000.0 / fps
+        }
+        return worst
+    }
+
+    @Test
+    fun crosshairKeepsUpWithASweepingThumb() {
+        // The crosshair is drawn over the camera image: when the thumb sweeps across the screen
+        // it must stay on it (within the ring, 5 % of the screen width) instead of trailing.
+        for (vertical in listOf(false, true)) for (speed in listOf(0.5f, 1f)) for (fps in listOf(30, 60)) {
+            val trail = sweepTrail(vertical, speed, fps)
+            println("Trail ${if (vertical) "down  " else "across"} %.1f screen/s %d fps: %.3f width".format(speed, fps, trail))
+            assertTrue("trail $trail", trail < 0.05f)
+        }
+    }
+
+    @Test
+    fun crosshairHoldsStillOnAStillThumb() {
+        // Landmark jitter (~0.002 of the image, magnified by the zoom) must not shake the crosshair.
+        val aim = AimConfig(source = AimSource.THUMB, screenAspect = phone)
+        val tracker = HandTracker(FlickConfig(), aim)
+        val hand = SyntheticHand(9, 0.002f)
+        hand.putThumbAt(0.5f, 0.45f)
+        val xs = ArrayList<Float>()
+        val ys = ArrayList<Float>()
+        var t = 0L
+        while (t < 4000) {
+            tracker.update(t, hand.frame(t))
+            if (t > 500) {
+                xs += tracker.aimX
+                ys += tracker.aimY / phone
+            }
+            t += 33
+        }
+        fun sd(v: List<Float>): Float {
+            val mean = v.average()
+            return sqrt(v.sumOf { (it - mean) * (it - mean) } / v.size).toFloat()
+        }
+        println("Still thumb: crosshair jitter %.4f × %.4f width".format(sd(xs), sd(ys)))
+        assertTrue(sd(xs) < 0.006f && sd(ys) < 0.006f)
     }
 
     @Test

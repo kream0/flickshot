@@ -104,8 +104,11 @@ class HandTracker(
     val aim: AimConfig = AimConfig(),
 ) {
     val detector = FlickDetector(flick)
-    private val fx = OneEuroFilter()
-    private val fy = OneEuroFilter()
+    // Both axes are filtered in screen widths, so a thumb moving at the same speed gets the same
+    // smoothing whichever way it goes. Tuned to keep up with the thumb on the camera image
+    // (AimTest: under 5 % of the screen width behind at 1 screen per second, either way).
+    private val fx = OneEuroFilter(minCutoff = MIN_CUTOFF, beta = BETA, dCutoff = D_CUTOFF)
+    private val fy = OneEuroFilter(minCutoff = MIN_CUTOFF, beta = BETA, dCutoff = D_CUTOFF)
 
     private val historyT = LongArray(HISTORY)
     private val historyX = FloatArray(HISTORY)
@@ -148,8 +151,9 @@ class HandTracker(
         val map = aim.mapping(frame.aspect)
         val sx = map.toScreenX(rawX).coerceIn(0f, 1f)
         val sy = map.toScreenY(rawY).coerceIn(0f, 1f)
-        aimX = fx.filter(sx, timeMs)
-        aimY = fy.filter(sy, timeMs)
+        val heightInWidths = 1f / aim.screenAspect
+        aimX = fx.filter(sx, timeMs).coerceIn(0f, 1f)
+        aimY = (fy.filter(sy * heightInWidths, timeMs) / heightInWidths).coerceIn(0f, 1f)
         record(timeMs, aimX, aimY)
 
         hit ?: return null
@@ -181,5 +185,8 @@ class HandTracker(
 
     private companion object {
         const val HISTORY = 64
+        const val MIN_CUTOFF = 1.2f
+        const val BETA = 8f
+        const val D_CUTOFF = 2f
     }
 }

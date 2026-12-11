@@ -18,19 +18,25 @@ class FlickDetectorTest {
         durationMs: Long,
         fps: Int = 30,
         noise: Float = 0.002f,
+        depthNoise: Float = noise * 2f,
+        /** Each frame's timestamp is off by up to this much (uneven camera timing). */
+        jitterMs: Int = 0,
         seed: Long = 7,
         aim: AimConfig = AimConfig(),
         visible: (Long) -> Boolean = { true },
         pose: SyntheticHand.(Long) -> Unit,
     ): Run {
-        val hand = SyntheticHand(seed, noise)
+        val hand = SyntheticHand(seed, noise, depthNoise)
         val tracker = HandTracker(FlickConfig(), aim)
         val shots = ArrayList<Shot>()
+        val rng = kotlin.random.Random(seed)
         var maxSpeed = 0f
         var t = 0.0
+        var lastMs = -1L
         val step = 1000.0 / fps
         while (t <= durationMs) {
-            val ms = t.toLong()
+            val ms = (t.toLong() + if (jitterMs > 0) rng.nextInt(-jitterMs, jitterMs + 1) else 0).coerceAtLeast(lastMs + 1)
+            lastMs = ms
             hand.pose(ms)
             val frame = if (visible(ms)) hand.frame(ms) else null
             tracker.update(ms, frame)?.let { shots += it }
@@ -43,8 +49,8 @@ class FlickDetectorTest {
     /** Index folded under the thumb, then snapped straight in [snapMs] starting at [at]. */
     private fun SyntheticHand.pichenette(t: Long, at: Long, snapMs: Long = 60) {
         indexCurl = when {
-            t < at -> 1.6f
-            t < at + snapMs -> 1.6f * (1f - (t - at).toFloat() / snapMs)
+            t < at -> 1f
+            t < at + snapMs -> 1f * (1f - (t - at).toFloat() / snapMs)
             else -> 0f
         }
     }
@@ -79,7 +85,7 @@ class FlickDetectorTest {
 
     @Test
     fun slowlyCurlingAFingerNeverFires() {
-        val r = run(3000) { t -> indexCurl = 1.6f * min(1f, t / 1500f) }
+        val r = run(3000) { t -> indexCurl = 1f * min(1f, t / 1500f) }
         assertEquals(0, r.shots.size)
     }
 
@@ -107,11 +113,11 @@ class FlickDetectorTest {
         // Snap out in 60 ms, hold 80 ms, fold back in 70 ms (as fast as the flick).
         val r = run(1500) { t ->
             indexCurl = when {
-                t < 600 -> 1.6f
-                t < 660 -> 1.6f * (1f - (t - 600) / 60f)
+                t < 600 -> 1f
+                t < 660 -> 1f * (1f - (t - 600) / 60f)
                 t < 740 -> 0f
-                t < 810 -> 1.6f * ((t - 740) / 70f)
-                else -> 1.6f
+                t < 810 -> 1f * ((t - 740) / 70f)
+                else -> 1f
             }
         }
         assertEquals(1, r.shots.size)
@@ -121,12 +127,12 @@ class FlickDetectorTest {
     fun twoFlicksFireTwice() {
         val r = run(2500) { t ->
             indexCurl = when {
-                t < 600 -> 1.6f
-                t < 660 -> 1.6f * (1f - (t - 600) / 60f)
+                t < 600 -> 1f
+                t < 660 -> 1f * (1f - (t - 600) / 60f)
                 t < 1100 -> 0f
-                t < 1500 -> 1.6f * ((t - 1100) / 400f) // slowly fold again
-                t < 1800 -> 1.6f
-                t < 1860 -> 1.6f * (1f - (t - 1800) / 60f)
+                t < 1500 -> 1f * ((t - 1100) / 400f) // slowly fold again
+                t < 1800 -> 1f
+                t < 1860 -> 1f * (1f - (t - 1800) / 60f)
                 else -> 0f
             }
         }
@@ -190,6 +196,79 @@ class FlickDetectorTest {
         assertTrue("aimX ${r.tracker.aimX}", r.tracker.aimX in 0.72f..0.86f)
     }
 
+    /** Fold the index under the thumb in [curlMs] (the wind-up), then snap it out in 60 ms. */
+    private fun SyntheticHand.windUpAndSnap(t: Long, at: Long, curlMs: Long, snapAt: Long) {
+        indexCurl = when {
+            t < at -> 0f
+            t < at + curlMs -> 1f * (t - at) / curlMs
+            t < snapAt -> 1f
+            t < snapAt + 60 -> 1f * (1f - (t - snapAt) / 60f)
+            else -> 0f
+        }
+    }
+
+    @Test
+    fun quickWindUpDoesNotFireButTheSnapDoes() {
+        for (curlMs in listOf(170L, 120L)) {
+            val r = run(1500) { t ->
+                windUpAndSnap(t, at = 400, curlMs = curlMs, snapAt = 400 + curlMs)
+                cx = 0.4f + 0.15f * t / 1000f // the hand drifts while aiming
+            }
+            assertEquals("curl in $curlMs ms: ${r.shots}", 1, r.shots.size)
+            assertTrue("fired at ${r.shots[0].timeMs} (snap at ${400 + curlMs})", r.shots[0].timeMs >= 400 + curlMs)
+        }
+    }
+
+    @Test
+    fun shotAfterAWindUpIsAimedJustBeforeTheSnap() {
+        // Slow wind-up while sweeping the aim, then a snap: the shot must use the aim from just
+        // before the snap, not from when the wind-up began.
+        val hand = SyntheticHand(11, 0.001f)
+        val tracker = HandTracker(FlickConfig(), AimConfig())
+        val shots = ArrayList<Shot>()
+        var beforeSnap = 0f to 0f
+        var t = 0.0
+        while (t <= 1800) {
+            val ms = t.toLong()
+            hand.windUpAndSnap(ms, at = 300, curlMs = 400, snapAt = 1100)
+            hand.cx = 0.3f + 0.4f * (ms.coerceAtMost(1100) / 1100f) // sweeping right until the snap
+            tracker.update(ms, hand.frame(ms))?.let { shots += it }
+            if (ms in 1030..1100) beforeSnap = tracker.aimX to tracker.aimY
+            t += 1000.0 / 30
+        }
+        assertEquals(1, shots.size)
+        assertTrue("shot x ${shots[0].x} vs just before the snap ${beforeSnap.first}", abs(shots[0].x - beforeSnap.first) < 0.04f)
+    }
+
+    @Test
+    fun handSeenEdgeOnStillWorks() {
+        val snap = run(1500) { t -> sideView = true; pichenette(t, at = 700) }
+        assertEquals("edge-on snap: peak ${snap.maxSpeed}", 1, snap.shots.size)
+        val windUp = run(1500) { t -> sideView = true; windUpAndSnap(t, at = 400, curlMs = 170, snapAt = 570) }
+        assertEquals("edge-on wind-up + snap: ${windUp.shots}", 1, windUp.shots.size)
+        assertTrue("fired at ${windUp.shots[0].timeMs}", windUp.shots[0].timeMs >= 570)
+    }
+
+    @Test
+    fun lowAndUnevenFrameRates() {
+        for (fps in listOf(15, 20, 25)) {
+            val still = run(5000, fps = fps, noise = 0.003f, jitterMs = 8) { }
+            assertEquals("$fps fps still: peak ${still.maxSpeed}", 0, still.shots.size)
+            val drift = run(3000, fps = fps, jitterMs = 8) { t -> cx = 0.2f + 0.6f * t / 3000f }
+            assertEquals("$fps fps drift", 0, drift.shots.size)
+            val snap = run(1500, fps = fps, jitterMs = 8) { t -> pichenette(t, at = 700) }
+            assertEquals("$fps fps snap: peak ${snap.maxSpeed}", 1, snap.shots.size)
+        }
+    }
+
+    @Test
+    fun noisyDepthDoesNotFire() {
+        for (k in listOf(5f, 10f)) {
+            val r = run(5000, noise = 0.003f, depthNoise = 0.003f * k) { }
+            assertEquals("depth noise x$k: peak ${r.maxSpeed}", 0, r.shots.size)
+        }
+    }
+
     @Test
     fun sensitivitySweep() {
         // Not an assertion: prints the speed peaks so thresholds can be tuned from the log.
@@ -197,9 +276,14 @@ class FlickDetectorTest {
             "jitter" to run(3000, noise = 0.004f) { }.maxSpeed,
             "drift" to run(3000) { t -> cx = 0.2f + 0.6f * t / 3000f }.maxSpeed,
             "sweep" to run(1500) { t -> cx = 0.25f + 0.5f * ((t - 500).coerceIn(0, 200)) / 200f }.maxSpeed,
-            "curl 1.5s" to run(3000) { t -> indexCurl = 1.6f * min(1f, t / 1500f) }.maxSpeed,
+            "curl 1.5s" to run(3000) { t -> indexCurl = 1f * min(1f, t / 1500f) }.maxSpeed,
             "snap 60ms" to run(1500) { t -> pichenette(t, 700) }.maxSpeed,
             "snap 110ms" to run(1500) { t -> pichenette(t, 700, 110) }.maxSpeed,
+            "jitter 15fps" to run(3000, fps = 15, noise = 0.003f, jitterMs = 8) { }.maxSpeed,
+            "jitter 25fps" to run(3000, fps = 25, noise = 0.003f, jitterMs = 8) { }.maxSpeed,
+            "depth x10" to run(3000, noise = 0.003f, depthNoise = 0.03f) { }.maxSpeed,
+            "snap 15fps" to run(1500, fps = 15, jitterMs = 8) { t -> pichenette(t, 700) }.maxSpeed,
+            "curl 120ms" to run(1500) { t -> windUpAndSnap(t, 400, 120, 5000) }.maxSpeed,
         )
         println("Speed peaks (palm lengths / s, threshold ${FlickConfig().threshold}):")
         cases.forEach { (name, v) -> println("  %-12s %6.1f".format(name, v)) }

@@ -5,12 +5,16 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * A plausible 21-point open hand, fingers up, for feeding the detector without a camera.
- * Offsets are in image heights relative to the palm, at scale 1 (a hand ~40 cm from the
- * front camera). [indexCurl] bends the index finger towards the palm (0 = straight, ~1.7 =
- * folded under the thumb, ready for a pichenette).
+ * A plausible 21-point open hand, fingers up, palm towards the camera, for feeding the
+ * detector without a camera. Offsets are in image heights relative to the palm, at scale 1
+ * (a hand ~40 cm from the front camera).
+ *
+ * [indexCurl] / [middleCurl] fold a finger at its three joints (0 = straight, 1 = folded into
+ * the palm, as under the thumb before a pichenette). Palm to the camera, folding brings the
+ * tip towards the camera and down towards the wrist; with [sideView] the hand is seen edge-on
+ * and the finger folds in the image plane.
  */
-class SyntheticHand(seed: Long = 1, private val noise: Float = 0f) {
+class SyntheticHand(seed: Long = 1, private val noise: Float = 0f, private val depthNoise: Float = noise * 2f) {
     private val rng = Random(seed)
 
     var cx = 0.5f
@@ -18,6 +22,7 @@ class SyntheticHand(seed: Long = 1, private val noise: Float = 0f) {
     var scale = 1f
     var indexCurl = 0f
     var middleCurl = 0f
+    var sideView = false
     /** Rotation of the whole hand in the image plane around the wrist (radians). */
     var tilt = 0f
     val aspect = 0.75f
@@ -32,9 +37,9 @@ class SyntheticHand(seed: Long = 1, private val noise: Float = 0f) {
     )
 
     fun frame(timeMs: Long): HandFrame {
-        val pts = Array(21) { base[it].copyOf() }
-        curl(pts, 5, indexCurl)
-        curl(pts, 9, middleCurl)
+        val pts = Array(21) { floatArrayOf(base[it][0], base[it][1], 0f) }
+        fold(pts, 5, indexCurl)
+        fold(pts, 9, middleCurl)
         val x = FloatArray(21)
         val y = FloatArray(21)
         val z = FloatArray(21)
@@ -49,32 +54,43 @@ class SyntheticHand(seed: Long = 1, private val noise: Float = 0f) {
             val ry = wy + dx * s + dy * c
             x[i] = cx + rx * scale / aspect + gauss() / aspect
             y[i] = cy + ry * scale + gauss()
-            z[i] = gauss() * 2f
+            // MediaPipe's z is relative to the wrist, in units of image width.
+            z[i] = pts[i][2] * scale / aspect + gauss(depthNoise)
         }
         return HandFrame(timeMs, x, y, z, aspect)
     }
 
-    /** Rotates the three joints after [mcp] around it, towards the palm. */
-    private fun curl(pts: Array<FloatArray>, mcp: Int, angle: Float) {
-        if (angle == 0f) return
-        val ox = pts[mcp][0]
-        val oy = pts[mcp][1]
-        // Fingers point up (-y); curling turns them towards +y, folding over the thumb (-x).
-        val c = cos(-angle)
-        val s = sin(-angle)
-        for (j in mcp + 1..mcp + 3) {
-            val dx = pts[j][0] - ox
-            val dy = pts[j][1] - oy
-            pts[j][0] = ox + dx * c - dy * s
-            pts[j][1] = oy + dx * s + dy * c
+    /**
+     * Rebuilds the finger after [mcp] as a chain of three segments whose joints flex by
+     * [amount] × (85°, 100°, 70°): towards the camera (-z), or sideways when [sideView].
+     */
+    private fun fold(pts: Array<FloatArray>, mcp: Int, amount: Float) {
+        if (amount == 0f) return
+        val flex = floatArrayOf(1.48f, 1.75f, 1.22f)
+        var px = pts[mcp][0]
+        var py = pts[mcp][1]
+        var pz = 0f
+        var angle = 0f
+        for (j in 0 until 3) {
+            val a = base[mcp + j]
+            val b = base[mcp + j + 1]
+            val len = kotlin.math.hypot(b[0] - a[0], b[1] - a[1])
+            angle += flex[j] * amount
+            // Straight segment points up (-y); flexing turns it towards -z (or -x seen edge-on).
+            val up = -cos(angle) * len
+            val out = -sin(angle) * len
+            px += if (sideView) out else (b[0] - a[0]) * cos(angle)
+            py += up
+            pz += if (sideView) 0f else out
+            pts[mcp + j + 1] = floatArrayOf(px, py, pz)
         }
     }
 
-    private fun gauss(): Float {
-        if (noise == 0f) return 0f
+    private fun gauss(sigma: Float = noise): Float {
+        if (sigma == 0f) return 0f
         // Box-Muller
         val u = rng.nextDouble().coerceAtLeast(1e-9)
         val v = rng.nextDouble()
-        return (kotlin.math.sqrt(-2.0 * kotlin.math.ln(u)) * cos(2 * Math.PI * v)).toFloat() * noise
+        return (kotlin.math.sqrt(-2.0 * kotlin.math.ln(u)) * cos(2 * Math.PI * v)).toFloat() * sigma
     }
 }

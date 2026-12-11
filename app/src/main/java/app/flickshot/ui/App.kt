@@ -343,8 +343,8 @@ private fun PhaseOverlay(
             Steps(
                 listOf(
                     tr("Stand the phone up, screen facing you, 40–60 cm away.", "Pose le téléphone debout, écran vers toi, à 40–60 cm."),
-                    tr("Raise a hand in front of the camera: the crosshair follows your palm.", "Lève la main devant la caméra : le viseur suit ta paume."),
-                    tr("Flick your index finger (or snap your wrist) to fire.", "Pichenette de l'index (ou petit coup sec du poignet) pour tirer."),
+                    tr("Raise a hand in front of the camera, palm towards the screen: the crosshair follows your palm.", "Lève la main devant la caméra, paume vers l'écran : le viseur suit ta paume."),
+                    tr("Flick your index finger out (fold it under the thumb, snap it) or snap your hand sideways to fire.", "Pichenette de l'index (replié sous le pouce, puis détendu) ou petit coup sec de la main sur le côté pour tirer."),
                 ),
             )
             Spacer(Modifier.height(20.dp))

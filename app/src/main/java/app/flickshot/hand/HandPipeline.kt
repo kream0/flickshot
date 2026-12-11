@@ -125,8 +125,8 @@ class HandPipeline(private val context: Context) {
 
     /**
      * (Re)binds the camera to [owner]'s lifecycle. [highFps] asks for the camera's fastest frame
-     * rate (60 fps where it can): a flick lasts ~60 ms, so every frame counts. If that leaves the
-     * camera silent, it rebinds at the default rate.
+     * rate (60 fps where it can, else a fixed 30): a flick lasts ~60 ms, so every frame counts.
+     * If that leaves the camera silent, it rebinds at the default rate.
      */
     fun bind(owner: LifecycleOwner, frontCamera: Boolean, highFps: Boolean) {
         val gen = ++bindGeneration
@@ -212,9 +212,10 @@ class HandPipeline(private val context: Context) {
         val ranges = runCatching {
             Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
         }.getOrNull() ?: return null
-        // Fastest top rate first, then the highest floor (a fixed 60 keeps exposures short: less blur).
+        // Fastest top rate first, then the highest floor: a fixed rate keeps frame timing steady
+        // and exposures short (less blur). A variable range like 15-30 is left to the default.
         val best = ranges.maxWithOrNull(compareBy<Range<Int>>({ it.upper }, { it.lower })) ?: return null
-        return best.takeIf { it.upper > 30 }
+        return best.takeIf { it.upper > 30 || it.lower >= 24 }
     }
 
     private fun analyze(image: ImageProxy, isFront: Boolean) {

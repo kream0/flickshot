@@ -8,8 +8,8 @@
 ## Play
 
 1. Stand the phone up (or hold it in one hand), screen facing you, 40–60 cm away.
-2. Raise your other hand in front of the front camera: the crosshair follows your **palm**.
-3. **Flick** to fire: a pichenette of the index finger (fold it under the thumb, snap it out), or a quick snap of the wrist. The shot goes where the crosshair was *before* the flick, so the flick itself doesn't spoil your aim.
+2. Raise your other hand in front of the front camera, palm towards the screen: the crosshair follows your **palm**.
+3. **Flick** to fire: a pichenette of the index finger (fold it under the thumb, snap it out), or a quick sideways snap of the hand from the wrist. Folding the finger in doesn't fire; snapping it out does. The shot goes where the crosshair was just *before* the flick, so the flick itself doesn't spoil your aim.
 
 Enemies scroll down from the top; each one that reaches the dotted line at the bottom costs a life (3 lives). A shot is instant and snaps onto the nearest enemy close to the crosshair (red brackets show which one). Consecutive hits raise the multiplier (×2 every 5 hits, up to ×5); a miss resets it. The game speeds up over about a minute. Drones take one hit, weavers sway, brutes take three.
 
@@ -30,12 +30,15 @@ The **⋯** button (top right) pauses the game and opens the settings:
 MediaPipe returns 21 points per hand for every camera frame. The detector (`engine/FlickDetector.kt`) follows the index and middle fingertips **relative to the wrist**, divided by the size of the hand (wrist to middle knuckle, or across the knuckles when the hand points at the camera):
 
 - moving the whole hand to aim, or towards / away from the camera, leaves those vectors unchanged: no shot;
-- a finger snapping, or the hand snapping from the wrist, moves them fast: when that speed (in hand lengths per second, measured over ~70 ms) passes the trigger, it fires;
+- a finger snapping out, or the hand snapping sideways from the wrist, moves them fast: when that speed (in hand lengths per second, measured against the newest frame at least 50 ms old, so a low frame rate doesn't let jitter through) passes the trigger, it fires;
+- a finger folding in (the wind-up of a pichenette) doesn't: a fingertip moving mostly towards the wrist, or a finger bending fast, is ignored;
 - one flick = one shot: the hand must calm down (and 200 ms pass) before the next, and a fast move back in the opposite direction (the finger returning) is ignored;
 - a gap of up to 160 ms in tracking (motion blur mid-flick) is bridged; jumps faster than any hand (tracking glitches) are ignored;
-- the shot is aimed where the crosshair was when the motion started.
+- the shot is aimed where the crosshair was when the motion started (at most 150 ms earlier).
 
-The crosshair is smoothed with a 1€ filter (steady when still, no lag when sweeping). The engine is plain Kotlin and tested on the JVM with a synthetic hand (`app/src/test`): still hand with jitter, slow drift, fast aiming sweeps, the hand coming closer, slow finger curls → no shot; pichenette at 30 and 60 fps, slower snap, wrist flick, tracking lost mid-flick → exactly one shot; flick + quick rebound → one shot; two flicks → two.
+The crosshair is smoothed with a 1€ filter (steady when still, no lag when sweeping). The engine is plain Kotlin and tested on the JVM with a synthetic hand whose fingers fold at three joints (`app/src/test`): still hand with jitter (also at 15–25 fps with uneven frame timing, and with very noisy depth), slow drift, fast aiming sweeps, the hand coming closer, finger folds → no shot; pichenette at 15 to 60 fps, slower snap, wrist flick, hand seen edge-on, tracking lost mid-flick, quick wind-up then snap → exactly one shot, at the snap; flick + quick rebound → one shot; two flicks → two.
+
+**Technical info** is on by default in this first version: the camera frame rate, hand results per second, inference time, GPU/CPU, and the flick meter (with the peak held for a couple of seconds) are what's needed to tune the trigger on a real phone.
 
 ## How it works
 

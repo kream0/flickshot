@@ -20,7 +20,8 @@ data class Prefs(
     val highFps: Boolean = true,
     val gpu: Boolean = true,
     val showCamera: Boolean = true,
-    val debug: Boolean = false,
+    /** On while the game is a proof of concept: the numbers are what tuning needs. */
+    val debug: Boolean = true,
     val touchFire: Boolean = false,
     val sound: Boolean = true,
     val haptics: Boolean = true,

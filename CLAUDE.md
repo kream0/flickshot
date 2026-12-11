@@ -30,6 +30,13 @@
   for labels. Enemies and the cannon are dot-matrix sprites.
 - Hand coordinates: the upright camera image as the player sees it (mirrored for the front
   camera), x right / y down, 0..1. Speeds in the detector are in hand lengths per second.
+- The front camera fills the screen behind the game. The background and the crosshair (on the
+  thumb by default) both go through `ScreenMapping` (`engine/Aim.kt`), and the background is the
+  frame the landmarks came from, published with them under the tracker lock: keep it that way
+  (no separate CameraX Preview stream, which would drift from the landmarks). The zoom's floor
+  is checked in `AimTest` (whole hand in view at the playfield's corners).
+- A pref whose meaning or default changes gets a new SharedPreferences key (0.2 moved to
+  `aimSource2`, `zoom`, `cameraOpacity`), since `save()` writes every key.
 - Hand tracking quality can't be tested here: when tuning the flick, change the engine, add a
   JVM test that reproduces the case, and ask the owner for the debug overlay values
   (Settings → Technical info) when something feels off on the phone.

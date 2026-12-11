@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -44,12 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.flickshot.Language
@@ -59,7 +55,6 @@ import app.flickshot.Prefs
 import app.flickshot.engine.Game
 import app.flickshot.engine.GameEvent
 import app.flickshot.engine.Kind
-import app.flickshot.engine.Lm
 import app.flickshot.engine.Phase
 import app.flickshot.fx.Sound
 import app.flickshot.hand.PipelineStats
@@ -79,11 +74,11 @@ fun FlickShotApp(act: MainActivity) {
     val owner = LocalLifecycleOwner.current
 
     // Settings → tracker / camera / language.
-    LaunchedEffect(prefs.flickThreshold, prefs.ignoreFolds, prefs.aimMargin, prefs.aimSource) {
+    LaunchedEffect(prefs.flickThreshold, prefs.ignoreFolds, prefs.zoom, prefs.aimSource) {
         act.pipeline.withTracker {
             it.flick.threshold = prefs.flickThreshold
             it.flick.rejectFolds = prefs.ignoreFolds
-            it.aim.margin = prefs.aimMargin
+            it.aim.zoom = prefs.zoom
             it.aim.source = prefs.aimSource
         }
     }
@@ -168,14 +163,28 @@ fun FlickShotApp(act: MainActivity) {
                 },
         ) {
             frameNanos // redraw every frame
+            var camera: CameraLayer? = null
             val aim = if (handMode) {
                 act.pipeline.withTracker { t ->
+                    // The crosshair is mapped onto this canvas, like the camera image under it.
+                    if (size.height > 0f) t.aim.screenAspect = size.width / size.height
+                    // The frame and the hand found in it, read together.
+                    val bmp = act.pipeline.shownFrame
+                    if (bmp != null) {
+                        camera = CameraLayer(
+                            image = bmp.asImageBitmap(),
+                            map = t.aim.mapping(bmp.width.toFloat() / bmp.height),
+                            opacity = prefs.cameraOpacity,
+                            hand = t.lastFrame,
+                            showHand = prefs.debug,
+                        )
+                    }
                     AimView(t.aimX * Game.W, t.aimY * game.h, t.handVisible, true)
                 }
             } else {
                 AimView(touchAim.x, touchAim.y, true, true)
             }
-            drawGame(game, aim, text, frameNanos / 1e9f)
+            drawGame(game, aim, text, frameNanos / 1e9f, camera)
         }
 
         Hud(game, frameNanos, onSettings = { settingsOpen = true })
@@ -187,7 +196,6 @@ fun FlickShotApp(act: MainActivity) {
                 .padding(top = 64.dp, end = 12.dp),
             horizontalAlignment = Alignment.End,
         ) {
-            if (handMode && prefs.showCamera) CameraPip(act, prefs, frameNanos)
             if (prefs.debug) DebugInfo(act, stats, frameNanos)
         }
 
@@ -249,46 +257,20 @@ private fun Hud(game: Game, frame: Long, onSettings: () -> Unit) {
     }
 }
 
-/** The camera as the model sees it, with the hand's 21 points and the part of the image that maps to the screen. */
-@Composable
-private fun CameraPip(act: MainActivity, prefs: Prefs, frame: Long) {
-    Canvas(
-        Modifier
-            .size(width = 108.dp, height = 144.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, C.Outline, RoundedCornerShape(12.dp))
-            .background(C.Surface),
-    ) {
-        frame
-        val bmp = act.pipeline.preview
-        if (bmp != null) {
-            drawImage(
-                bmp.asImageBitmap(),
-                srcOffset = IntOffset.Zero,
-                srcSize = IntSize(bmp.width, bmp.height),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
-                alpha = 0.55f,
-            )
-        }
-        val m = prefs.aimMargin
-        drawRect(
-            C.White.copy(alpha = 0.35f),
-            topLeft = Offset(size.width * m, size.height * m),
-            size = Size(size.width * (1 - 2 * m), size.height * (1 - 2 * m)),
-            style = Stroke(width = 1.5f),
-        )
-        val hand = act.pipeline.withTracker { it.lastFrame }
-        if (hand != null) drawHand(hand.x, hand.y, Offset.Zero, size, Lm.BONES, C.White)
-    }
-}
-
 @Composable
 private fun DebugInfo(act: MainActivity, stats: PipelineStats, frame: Long) {
     frame
     val (speed, peak, threshold) = act.pipeline.withTracker { Triple(it.detector.speed, it.detector.peak, it.flick.threshold) }
     val foldPeak = act.pipeline.withTracker { it.detector.foldPeak }
-    Column(Modifier.padding(top = 6.dp).width(150.dp), horizontalAlignment = Alignment.End) {
+    Column(
+        Modifier
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(C.Black.copy(alpha = 0.55f))
+            .padding(8.dp)
+            .width(150.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
         Text(
             "cam %.0f fps (%s)\nmain %.0f/s · %.0f ms\n%s · %s".format(
                 stats.cameraFps, stats.fpsRange, stats.handFps, stats.inferenceMs, stats.delegate, stats.resolution,
@@ -344,6 +326,9 @@ private fun PhaseOverlay(
     val handSeen = handMode && SystemClock.uptimeMillis() - act.pipeline.lastHandUptime < HAND_GRACE_MS
     val cta = if (handMode) tr("FLICK TO PLAY", "FLICK POUR JOUER") else tr("TAP TO PLAY", "TOUCHE POUR JOUER")
 
+    // Between games, the camera image is dimmed a little more under the text.
+    if (game.phase != Phase.PLAYING) Box(Modifier.fillMaxSize().background(C.Black.copy(alpha = 0.35f)))
+
     when (game.phase) {
         Phase.TITLE -> Column(
             Modifier.fillMaxSize().padding(horizontal = 28.dp),
@@ -356,7 +341,7 @@ private fun PhaseOverlay(
             Steps(
                 listOf(
                     tr("Stand the phone up, screen facing you, 40–60 cm away.", "Pose le téléphone debout, écran vers toi, à 40–60 cm."),
-                    tr("Raise a hand in front of the camera, palm towards the screen: the crosshair follows your palm.", "Lève la main devant la caméra, paume vers l'écran : le viseur suit ta paume."),
+                    tr("Raise a hand in front of the camera, palm towards the screen: the crosshair sits on your thumb, as you see it on screen.", "Lève la main devant la caméra, paume vers l'écran : le viseur se place sur ton pouce, tel que tu le vois à l'écran."),
                     tr("Flick your index finger out (fold it under the thumb, snap it) or snap your hand sideways to fire.", "Pichenette de l'index (replié sous le pouce, puis détendu) ou petit coup sec de la main sur le côté pour tirer."),
                 ),
             )
@@ -462,7 +447,7 @@ fun Pill(label: String, onClick: () -> Unit, accent: Boolean = false) {
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
-        Text(label, style = T.Label.copy(color = if (accent) C.White else C.Black))
+        Text(label, style = T.Label.copy(color = if (accent) C.White else C.Black, shadow = null))
     }
 }
 

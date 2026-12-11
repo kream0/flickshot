@@ -1,6 +1,8 @@
 package app.flickshot.ui
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -30,11 +32,13 @@ object Fonts {
     )
 }
 
+/** Text styles. All carry a dark shadow, so they read over the camera image. */
 object T {
-    val Huge = TextStyle(fontFamily = Fonts.Dot, fontWeight = FontWeight.Black, fontSize = 64.sp, color = C.White)
-    val Big = TextStyle(fontFamily = Fonts.Dot, fontWeight = FontWeight.Black, fontSize = 40.sp, color = C.White)
-    val Mid = TextStyle(fontFamily = Fonts.Dot, fontWeight = FontWeight.Black, fontSize = 26.sp, color = C.White)
-    val Label = TextStyle(fontFamily = Fonts.Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.5.sp, color = C.Dim)
-    val Body = TextStyle(fontFamily = Fonts.Mono, fontSize = 14.sp, color = C.White)
-    val Small = TextStyle(fontFamily = Fonts.Mono, fontSize = 11.sp, color = C.Dim)
+    private val shade = Shadow(Color(0xD9000000), Offset(0f, 2f), blurRadius = 8f)
+    val Huge = TextStyle(fontFamily = Fonts.Dot, fontWeight = FontWeight.Black, fontSize = 64.sp, color = C.White, shadow = shade)
+    val Big = TextStyle(fontFamily = Fonts.Dot, fontWeight = FontWeight.Black, fontSize = 40.sp, color = C.White, shadow = shade)
+    val Mid = TextStyle(fontFamily = Fonts.Dot, fontWeight = FontWeight.Black, fontSize = 26.sp, color = C.White, shadow = shade)
+    val Label = TextStyle(fontFamily = Fonts.Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.5.sp, color = C.Dim, shadow = shade)
+    val Body = TextStyle(fontFamily = Fonts.Mono, fontSize = 14.sp, color = C.White, shadow = shade)
+    val Small = TextStyle(fontFamily = Fonts.Mono, fontSize = 11.sp, color = C.Dim, shadow = shade)
 }

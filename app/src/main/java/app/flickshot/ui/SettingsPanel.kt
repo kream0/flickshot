@@ -33,9 +33,11 @@ import androidx.compose.ui.unit.dp
 import app.flickshot.Language
 import app.flickshot.MainActivity
 import app.flickshot.Prefs
+import app.flickshot.engine.AimConfig
 import app.flickshot.engine.AimSource
 import app.flickshot.tr
 import app.flickshot.update.UpdateState
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsPanel(act: MainActivity, prefs: Prefs, update: UpdateState, frame: Long, onClose: () -> Unit) {
@@ -44,7 +46,8 @@ fun SettingsPanel(act: MainActivity, prefs: Prefs, update: UpdateState, frame: L
     Box(
         Modifier
             .fillMaxSize()
-            .background(C.Black.copy(alpha = 0.94f))
+            // See-through enough to watch the camera zoom and brightness change behind it.
+            .background(C.Black.copy(alpha = 0.84f))
             // Swallow taps so they don't reach the game underneath.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
     ) {
@@ -95,18 +98,25 @@ fun SettingsPanel(act: MainActivity, prefs: Prefs, update: UpdateState, frame: L
             )
 
             Section(tr("AIM", "VISÉE"))
-            SliderRow(
-                label = tr("Hand travel", "Amplitude de la main"),
-                value = prefs.aimMargin,
-                range = 0f..0.35f,
-                display = "${(100 * (1 - 2 * prefs.aimMargin)).toInt()} %",
-                hint = tr("part of the camera image that covers the screen", "part de l'image caméra qui couvre l'écran"),
-            ) { v -> set { it.copy(aimMargin = v) } }
             Choice(
                 tr("Aim with", "Viser avec"),
-                listOf(tr("PALM", "PAUME") to AimSource.PALM, tr("INDEX", "INDEX") to AimSource.INDEX_TIP),
+                listOf(
+                    tr("THUMB", "POUCE") to AimSource.THUMB,
+                    tr("INDEX", "INDEX") to AimSource.INDEX_TIP,
+                    tr("PALM", "PAUME") to AimSource.PALM,
+                ),
                 prefs.aimSource,
             ) { v -> set { it.copy(aimSource = v) } }
+            SliderRow(
+                label = tr("Camera zoom", "Zoom caméra"),
+                value = prefs.zoom,
+                range = AimConfig.MIN_ZOOM..AimConfig.MAX_ZOOM,
+                display = "×%.2f".format(prefs.zoom),
+                hint = tr(
+                    "higher = less hand travel to cross the screen, but the hand leaves the camera sooner at the edges",
+                    "plus haut = moins de mouvement de main pour traverser l'écran, mais la main sort plus vite du champ sur les bords",
+                ),
+            ) { v -> set { it.copy(zoom = v) } }
 
             Section(tr("CAMERA", "CAMÉRA"))
             Choice(
@@ -120,8 +130,14 @@ fun SettingsPanel(act: MainActivity, prefs: Prefs, update: UpdateState, frame: L
                 listOf("GPU" to true, "CPU" to false),
                 prefs.gpu,
             ) { v -> set { it.copy(gpu = v) } }
-            Toggle(tr("Camera preview", "Aperçu caméra"), prefs.showCamera) { v -> set { it.copy(showCamera = v) } }
-            Toggle(tr("Technical info", "Infos techniques"), prefs.debug) { v -> set { it.copy(debug = v) } }
+            SliderRow(
+                label = tr("Camera behind the game", "Caméra en fond"),
+                value = prefs.cameraOpacity,
+                range = 0f..1f,
+                display = "${(prefs.cameraOpacity * 100).roundToInt()} %",
+                hint = tr("0 % = black background", "0 % = fond noir"),
+            ) { v -> set { it.copy(cameraOpacity = v) } }
+            Toggle(tr("Technical info (and the hand's points)", "Infos techniques (et les points de la main)"), prefs.debug) { v -> set { it.copy(debug = v) } }
 
             Section(tr("GAME", "JEU"))
             Toggle(tr("Fire by touch too", "Tir au toucher aussi"), prefs.touchFire) { v -> set { it.copy(touchFire = v) } }
@@ -243,7 +259,7 @@ private fun <V> Choice(label: String, options: List<Pair<String, V>>, selected: 
                         .clickable { onSelect(v) }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    Text(name, style = T.Label.copy(color = if (on) C.Black else C.Dim))
+                    Text(name, style = T.Label.copy(color = if (on) C.Black else C.Dim, shadow = null))
                 }
             }
         }

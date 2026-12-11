@@ -23,6 +23,11 @@ class SyntheticHand(seed: Long = 1, private val noise: Float = 0f, private val d
     var indexCurl = 0f
     var middleCurl = 0f
     var sideView = false
+    /** The other hand: the hand mirrored left-right (thumb on the other side). */
+    var mirror = false
+    /** Moves the thumb tip (and, half as much, the joint before it), in image heights. */
+    var thumbDx = 0f
+    var thumbDy = 0f
     /** Rotation of the whole hand in the image plane around the wrist (radians). */
     var tilt = 0f
     val aspect = 0.75f
@@ -40,6 +45,9 @@ class SyntheticHand(seed: Long = 1, private val noise: Float = 0f, private val d
         val pts = Array(21) { floatArrayOf(base[it][0], base[it][1], 0f) }
         fold(pts, 5, indexCurl)
         fold(pts, 9, middleCurl)
+        pts[4][0] += thumbDx; pts[4][1] += thumbDy
+        pts[3][0] += thumbDx / 2; pts[3][1] += thumbDy / 2
+        if (mirror) for (p in pts) p[0] = -p[0]
         val x = FloatArray(21)
         val y = FloatArray(21)
         val z = FloatArray(21)
@@ -58,6 +66,18 @@ class SyntheticHand(seed: Long = 1, private val noise: Float = 0f, private val d
             z[i] = pts[i][2] * scale / aspect + gauss(depthNoise)
         }
         return HandFrame(timeMs, x, y, z, aspect)
+    }
+
+    /** Moves the hand so its thumb tip lands at ([u], [v]) of the image (before noise). */
+    fun putThumbAt(u: Float, v: Float) {
+        cx = 0.5f; cy = 0.5f
+        val f = SyntheticHand(0, 0f).also {
+            it.cx = cx; it.cy = cy
+            it.scale = scale; it.mirror = mirror; it.tilt = tilt; it.sideView = sideView
+            it.indexCurl = indexCurl; it.middleCurl = middleCurl; it.thumbDx = thumbDx; it.thumbDy = thumbDy
+        }.frame(0)
+        cx += u - f.x[Lm.THUMB_TIP]
+        cy += v - f.y[Lm.THUMB_TIP]
     }
 
     /**

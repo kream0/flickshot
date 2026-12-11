@@ -1,6 +1,6 @@
 <h1 align="center">FlickShot</h1>
 
-<p align="center">A 2D shooter you play with your hand in the air: aim with your palm, <b>flick</b> your index finger to fire. Hand tracking runs on the phone with Google's MediaPipe Hand Landmarker. Built for the Nothing Phone (4a) Pro, styled after Nothing OS (black, white dots, one red).<br>
+<p align="center">A 2D shooter you play with your hand in the air, over the front camera's image: the crosshair sits on your <b>thumb</b>, <b>flick</b> your index finger to fire. Hand tracking runs on the phone with Google's MediaPipe Hand Landmarker. Built for the Nothing Phone (4a) Pro, styled after Nothing OS (black, white dots, one red).<br>
 <b><a href="https://github.com/kream0/flickshot/releases/latest/download/flickshot.apk">Download the latest APK</a></b> · Android 9.0+ · arm64</p>
 
 > First version: a proof of concept to find out how well a camera can read a flick and what it feels like to play that way.
@@ -8,7 +8,7 @@
 ## Play
 
 1. Stand the phone up (or hold it in one hand), screen facing you, 40–60 cm away.
-2. Raise your other hand in front of the front camera, palm towards the screen: the crosshair follows your **palm**.
+2. Raise your other hand in front of the front camera, palm towards the screen. The camera fills the screen behind the game, like a mirror, and the crosshair sits on your **thumb** as you see it there.
 3. **Flick** to fire: a pichenette of the index finger (fold it under the thumb, snap it out), or a quick sideways snap of the hand from the wrist. Folding the finger in doesn't fire; snapping it out does. The shot goes where the crosshair was just *before* the flick, so the flick itself doesn't spoil your aim.
 
 Enemies scroll down from the top; each one that reaches the dotted line at the bottom costs a life (3 lives). A shot is instant and snaps onto the nearest enemy close to the crosshair (red brackets show which one). Consecutive hits raise the multiplier (×2 every 5 hits, up to ×5); a miss resets it. The game speeds up over about a minute. Drones take one hit, weavers sway, brutes take three.
@@ -21,8 +21,8 @@ The **⋯** button (top right) pauses the game and opens the settings:
 
 - **Flick → Trigger:** the speed a fingertip must reach to fire. The meter above it shows your fingertip speed live, with your peak and the trigger as a red mark: flick a few times, the bar must pass the mark; move your hand around to aim, it must stay below. The thin dark bar under it is a finger folding in, which never fires.
 - **Flick → Ignore fingers folding in** (on by default): only snapping a finger out, or the hand sideways, fires; the wind-up of a pichenette doesn't. Off, any fast finger move fires, a trigger-pull curl or a hand snapping towards the screen too (but so can the wind-up).
-- **Aim → Hand travel:** how much of the camera image covers the screen (less = smaller hand movements). The camera preview shows that area as a frame. **Aim with:** palm (steadier) or index fingertip (finer).
-- **Camera:** front or back, fastest frame rate (60 fps where the camera allows it: a flick lasts about 60 ms, so more frames make it easier to catch), hand model on GPU or CPU, camera preview, technical info (camera fps, hand results per second, inference time, live flick meter).
+- **Aim → Aim with:** thumb (the default), index fingertip or palm. **Camera zoom:** how much the camera image is enlarged to fill the screen, and the hand with it. Higher = less hand travel to cross the screen, but the hand leaves the camera's view sooner at the edges (×1.55 by default keeps a whole hand in view, at 40 cm, with the thumb in any corner of the playfield).
+- **Camera:** front or back, fastest frame rate (60 fps where the camera allows it: a flick lasts about 60 ms, so more frames make it easier to catch), hand model on GPU or CPU, **camera behind the game** (brightness of the camera image, 60 % by default, 0 % = black background), technical info (camera fps, hand results per second, inference time, live flick meter, and the hand's 21 points drawn over the camera image).
 - **Game:** fire by touch too, sounds, vibrations, language (French by default, or English).
 - **Updates.**
 
@@ -35,9 +35,9 @@ MediaPipe returns 21 points per hand for every camera frame. The detector (`engi
 - a finger folding in (the wind-up of a pichenette) doesn't: a fingertip moving mostly towards the wrist, or a finger bending fast, is ignored;
 - one flick = one shot: the hand must calm down (and 200 ms pass) before the next, and a fast move back in the opposite direction (the finger returning) is ignored;
 - a gap of up to 160 ms in tracking (motion blur mid-flick) is bridged; jumps faster than any hand (tracking glitches) are ignored;
-- the shot is aimed where the crosshair was when the motion started (at most 150 ms earlier).
+- the shot is aimed where the crosshair was when the motion started (at most 150 ms earlier), so the thumb jumping as the index lets go of it doesn't move the shot.
 
-The crosshair is smoothed with a 1€ filter (steady when still, no lag when sweeping). The engine is plain Kotlin and tested on the JVM with a synthetic hand whose fingers fold at three joints (`app/src/test`): still hand with jitter (also at 15–25 fps with uneven frame timing, and with very noisy depth), slow drift, fast aiming sweeps, the hand coming closer, finger folds → no shot; pichenette at 15 to 60 fps, slower snap, wrist flick, hand seen edge-on, tracking lost mid-flick, quick wind-up then snap → exactly one shot, at the snap; flick + quick rebound → one shot; two flicks → two.
+The camera image and the crosshair go through the same mapping (`ScreenMapping` in `engine/Aim.kt`): the image fills the screen without stretching, magnified by the zoom, and the thumb's point in the image lands on the screen where the image shows the thumb. The background is the very frame the landmarks were found in, published with them, so the video and the crosshair stay in step. The crosshair is smoothed with a 1€ filter (steady when still, no lag when sweeping). The engine is plain Kotlin and tested on the JVM with a synthetic hand whose fingers fold at three joints (`app/src/test`): the crosshair on the thumb where the screen shows it, the whole hand staying in view at the playfield's corners at the default zoom, the thumb springing back as the index lets go without moving the shot; still hand with jitter (also at 15–25 fps with uneven frame timing, and with very noisy depth), slow drift, fast aiming sweeps, the hand coming closer, finger folds → no shot; pichenette at 15 to 60 fps, slower snap, wrist flick, hand seen edge-on, tracking lost mid-flick, quick wind-up then snap → exactly one shot, at the snap; flick + quick rebound → one shot; two flicks → two.
 
 **Technical info** is on by default in this first version: the camera frame rate, hand results per second, inference time, GPU/CPU, and the flick meter (with the peak held for a couple of seconds) are what's needed to tune the trigger on a real phone.
 
@@ -47,9 +47,9 @@ The crosshair is smoothed with a 1€ filter (steady when still, no lag when swe
 | --- | --- |
 | Flick detection, aim filter and mapping | `engine/FlickDetector.kt`, `engine/Aim.kt`, `engine/Hand.kt` |
 | Game (enemies, waves, aim assist, score) | `engine/Game.kt` |
-| Camera → MediaPipe (CameraX RGBA frames, upright and mirrored, live-stream mode, GPU with CPU fallback, 60 fps when available) | `hand/HandPipeline.kt` |
-| Drawing (dot-matrix sprites, crosshair, tracers) | `ui/Render.kt` |
-| Screens, HUD, camera preview with landmarks, settings | `ui/App.kt`, `ui/SettingsPanel.kt` |
+| Camera → MediaPipe (CameraX RGBA frames about 800×600, upright and mirrored, live-stream mode, GPU with CPU fallback, 60 fps when available; each frame published with its landmarks) | `hand/HandPipeline.kt` |
+| Drawing (camera background, dot-matrix sprites with dark halos, crosshair, tracers, hand points) | `ui/Render.kt` |
+| Screens, HUD, settings | `ui/App.kt`, `ui/SettingsPanel.kt` |
 | Sound effects (synthesised at start-up, no audio files) and vibrations | `fx/Sfx.kt` |
 | Self-updater | `update/Updater.kt` |
 

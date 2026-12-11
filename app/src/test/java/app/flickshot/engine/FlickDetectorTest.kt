@@ -168,7 +168,7 @@ class FlickDetectorTest {
     fun shotIsAimedWhereTheCrosshairWasBeforeTheFlick() {
         // Aiming with the index tip, which the flick itself moves: the shot must land where the
         // crosshair rested before the snap, not where the snap dragged it.
-        val aim = AimConfig(source = AimSource.INDEX_TIP, margin = 0.2f)
+        val aim = AimConfig(source = AimSource.INDEX_TIP)
         var before: Pair<Float, Float>? = null
         val hand = SyntheticHand(3, 0.001f)
         val tracker = HandTracker(FlickConfig(), aim)
@@ -188,13 +188,6 @@ class FlickDetectorTest {
         assertTrue("crosshair moved ${abs(after.second - by)}", abs(after.second - by) > 0.08f)
         // ...but the shot went where it was before.
         assertTrue("shot ${shots[0]} vs before ($bx, $by)", abs(shots[0].x - bx) < 0.03f && abs(shots[0].y - by) < 0.03f)
-    }
-
-    @Test
-    fun aimFollowsThePalmAcrossTheScreen() {
-        val r = run(2000) { t -> cx = if (t < 1000) 0.3f else 0.7f }
-        // margin 0.2: 0.7 in the image -> (0.7 - 0.5) / 0.6 + 0.5 = 0.83 on screen (palm centre is a bit left of cx).
-        assertTrue("aimX ${r.tracker.aimX}", r.tracker.aimX in 0.72f..0.86f)
     }
 
     /** Fold the index under the thumb in [curlMs] (the wind-up), then snap it out in 60 ms. */

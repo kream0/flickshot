@@ -55,11 +55,12 @@ data class PipelineStats(
 /**
  * Camera → MediaPipe Hand Landmarker → [HandTracker].
  *
- * CameraX delivers RGBA frames (about 640×480, the highest frame rate the camera offers) to
+ * CameraX delivers RGBA frames (about 800×600, the highest frame rate the camera offers) to
  * one background thread, which turns them upright (and mirrored for the front camera, so the
  * hand moves like in a mirror) and hands them to the landmarker in live-stream mode, on the GPU
  * when it can (falling back to the CPU). Its results go through the tracker, which produces the
- * crosshair and the shots the game reads.
+ * crosshair and the shots the game reads. Each frame is kept until its result comes back, then
+ * published with it as the background the game is drawn over.
  */
 class HandPipeline(private val context: Context) {
 
@@ -73,7 +74,12 @@ class HandPipeline(private val context: Context) {
     private val lock = Any()
     private val shots = ArrayList<Shot>()
 
-    @Volatile var preview: Bitmap? = null
+    /**
+     * The camera frame whose landmarks the tracker holds now (upright, mirrored for the front
+     * camera): drawn as the background, so the crosshair and the hand on screen line up.
+     * Read it with the tracker, under [withTracker].
+     */
+    var shownFrame: Bitmap? = null
         private set
     /** Uptime (ms) of the last frame that had a hand in it. */
     @Volatile var lastHandUptime = 0L
@@ -101,6 +107,7 @@ class HandPipeline(private val context: Context) {
     @Volatile private var inferenceEma = 0f
     private val submitted = LongArray(8)
     private val submittedTs = LongArray(8)
+    private val submittedBitmaps = arrayOfNulls<Bitmap>(8)
     private var submittedIdx = 0
     private var resolution = ""
     private var fpsRangeText = ""
@@ -168,7 +175,8 @@ class HandPipeline(private val context: Context) {
                 ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                     .setResolutionStrategy(
-                        ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+                        // A bit more than the model needs, because the frame is also the full-screen background.
+                        ResolutionStrategy(Size(800, 600), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
                     )
                     .build()
             )
@@ -244,11 +252,12 @@ class HandPipeline(private val context: Context) {
             }
             val upright = if (rotation == 0 && !isFront) raw else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, false)
             resolution = "${upright.width}×${upright.height}"
-            preview = upright
-
-            submitted[submittedIdx] = SystemClock.uptimeMillis()
-            submittedTs[submittedIdx] = ts
-            submittedIdx = (submittedIdx + 1) % submitted.size
+            synchronized(submittedTs) {
+                submitted[submittedIdx] = SystemClock.uptimeMillis()
+                submittedTs[submittedIdx] = ts
+                submittedBitmaps[submittedIdx] = upright
+                submittedIdx = (submittedIdx + 1) % submitted.size
+            }
             lm.detectAsync(BitmapImageBuilder(upright).build(), ts)
         } catch (e: Exception) {
             Log.w(TAG, "frame failed", e)
@@ -312,11 +321,16 @@ class HandPipeline(private val context: Context) {
     private fun onResult(result: HandLandmarkerResult, input: MPImage) {
         val ts = result.timestampMs()
         val now = SystemClock.uptimeMillis()
-        for (i in submittedTs.indices) {
-            if (submittedTs[i] == ts) {
-                val ms = (now - submitted[i]).toFloat()
-                inferenceEma = if (inferenceEma == 0f) ms else inferenceEma * 0.9f + ms * 0.1f
-                break
+        var bitmap: Bitmap? = null
+        synchronized(submittedTs) {
+            for (i in submittedTs.indices) {
+                if (submittedTs[i] == ts) {
+                    val ms = (now - submitted[i]).toFloat()
+                    inferenceEma = if (inferenceEma == 0f) ms else inferenceEma * 0.9f + ms * 0.1f
+                    bitmap = submittedBitmaps[i]
+                    submittedBitmaps[i] = null
+                    break
+                }
             }
         }
         handResults++
@@ -335,6 +349,8 @@ class HandPipeline(private val context: Context) {
         }
         synchronized(lock) {
             tracker.update(ts, frame)?.let { shots += it }
+            // The frame and its landmarks are published together.
+            if (bitmap != null) shownFrame = bitmap
         }
         if (frame != null) lastHandUptime = now
     }

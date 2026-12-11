@@ -2,6 +2,7 @@ package app.flickshot.engine
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * The 1€ filter (Casiez, Roussel & Vogel, CHI 2012): smooths a lot when the value moves slowly
@@ -44,26 +45,59 @@ class OneEuroFilter(
     }
 }
 
-enum class AimSource { PALM, INDEX_TIP }
+enum class AimSource { THUMB, INDEX_TIP, PALM }
+
+/**
+ * How the camera image sits on the screen: it fills the screen (centre crop, no stretching)
+ * and is magnified by [zoom] around the centre. The camera background is drawn through it and
+ * the crosshair goes through it too, so the crosshair sits on the thumb as seen on screen.
+ *
+ * Image coordinates are 0..1 of the upright camera image ([imageAspect] = its width / height);
+ * screen coordinates are 0..1 of the screen ([screenAspect] = its width / height).
+ */
+class ScreenMapping(val imageAspect: Float, val screenAspect: Float, val zoom: Float) {
+    /** Screen heights per image height. */
+    private val scale = zoom * max(1f, screenAspect / imageAspect)
+    private val kx = imageAspect * scale / screenAspect
+
+    fun toScreenX(u: Float) = 0.5f + (u - 0.5f) * kx
+    fun toScreenY(v: Float) = 0.5f + (v - 0.5f) * scale
+    fun toImageX(sx: Float) = 0.5f + (sx - 0.5f) / kx
+    fun toImageY(sy: Float) = 0.5f + (sy - 0.5f) / scale
+
+    /** The part of the image the screen shows: left, top, right, bottom (0..1 of the image). */
+    fun visible(): FloatArray = floatArrayOf(toImageX(0f), toImageY(0f), toImageX(1f), toImageY(1f))
+}
 
 /** Tuning of [HandTracker]'s aim. */
 class AimConfig(
-    var source: AimSource = AimSource.PALM,
+    var source: AimSource = AimSource.THUMB,
     /**
-     * Part of the camera image (on each side) that's out of reach: the middle of the image is
-     * stretched to the whole screen, so the hand doesn't have to go to the edge of the frame
-     * (where it would leave it). 0 = 1:1, 0.25 = the middle half covers the screen.
+     * Magnification of the camera image on the screen. More zoom = less hand travel, but too
+     * little and the hand leaves the camera's view when the thumb aims at the bottom of the
+     * screen (see AimTest for the floor).
      */
-    var margin: Float = 0.2f,
-)
+    var zoom: Float = DEFAULT_ZOOM,
+    /** Width / height of the screen the game is drawn on (set by the UI). */
+    var screenAspect: Float = 9f / 20f,
+) {
+    fun mapping(imageAspect: Float) = ScreenMapping(imageAspect, screenAspect, zoom)
+
+    companion object {
+        const val DEFAULT_ZOOM = 1.55f
+        const val MIN_ZOOM = 1f
+        const val MAX_ZOOM = 2.6f
+    }
+}
 
 /** A shot to take, at screen coordinates 0..1. */
 data class Shot(val x: Float, val y: Float, val strength: Float, val timeMs: Long)
 
 /**
  * Turns camera frames into what the game needs: a smoothed crosshair position (0..1 of the
- * screen), whether a hand is visible, and shots. A shot is aimed where the crosshair was when
- * the flick started, not where the flick dragged it.
+ * screen, on the thumb as the camera background shows it), whether a hand is visible, and
+ * shots. A shot is aimed where the crosshair was when the flick started, not where the flick
+ * (or the thumb letting go of the index) dragged it.
  */
 class HandTracker(
     val flick: FlickConfig = FlickConfig(),
@@ -107,12 +141,13 @@ class HandTracker(
         lastSeenMs = timeMs
 
         val (rawX, rawY) = when (aim.source) {
-            AimSource.PALM -> frame.palmX() to frame.palmY()
+            AimSource.THUMB -> frame.x[Lm.THUMB_TIP] to frame.y[Lm.THUMB_TIP]
             AimSource.INDEX_TIP -> frame.x[Lm.INDEX_TIP] to frame.y[Lm.INDEX_TIP]
+            AimSource.PALM -> frame.palmX() to frame.palmY()
         }
-        val gain = 1f / (1f - 2f * aim.margin.coerceIn(0f, 0.4f))
-        val sx = ((rawX - 0.5f) * gain + 0.5f).coerceIn(0f, 1f)
-        val sy = ((rawY - 0.5f) * gain + 0.5f).coerceIn(0f, 1f)
+        val map = aim.mapping(frame.aspect)
+        val sx = map.toScreenX(rawX).coerceIn(0f, 1f)
+        val sy = map.toScreenY(rawY).coerceIn(0f, 1f)
         aimX = fx.filter(sx, timeMs)
         aimY = fy.filter(sy, timeMs)
         record(timeMs, aimX, aimY)

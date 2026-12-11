@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.flickshot.engine.AimConfig
 import app.flickshot.engine.AimSource
 
 enum class Language { FRENCH, ENGLISH }
@@ -15,13 +16,18 @@ data class Prefs(
     val flickThreshold: Float = 7f,
     /** Folding a finger in (the wind-up) never fires; off, any fast finger move does. */
     val ignoreFolds: Boolean = true,
-    /** Part of the camera image on each side that's out of reach (bigger = less hand travel). */
-    val aimMargin: Float = 0.2f,
-    val aimSource: AimSource = AimSource.PALM,
+    /** What the crosshair sits on. */
+    val aimSource: AimSource = AimSource.THUMB,
+    /**
+     * How much the camera image is enlarged to fill the screen (and the hand with it): higher means
+     * less hand travel to cross the screen, but the hand leaves the image sooner at the edges.
+     */
+    val zoom: Float = AimConfig.DEFAULT_ZOOM,
     val frontCamera: Boolean = true,
     val highFps: Boolean = true,
     val gpu: Boolean = true,
-    val showCamera: Boolean = true,
+    /** The front camera behind the game: 0 = black background, 1 = the camera at full brightness. */
+    val cameraOpacity: Float = 0.6f,
     /** On while the game is a proof of concept: the numbers are what tuning needs. */
     val debug: Boolean = true,
     val touchFire: Boolean = false,
@@ -50,12 +56,13 @@ class Settings(context: Context) {
             language = runCatching { Language.valueOf(sp.getString("language", d.language.name)!!) }.getOrDefault(d.language),
             flickThreshold = sp.getFloat("flickThreshold", d.flickThreshold),
             ignoreFolds = sp.getBoolean("ignoreFolds", d.ignoreFolds),
-            aimMargin = sp.getFloat("aimMargin", d.aimMargin),
-            aimSource = runCatching { AimSource.valueOf(sp.getString("aimSource", d.aimSource.name)!!) }.getOrDefault(d.aimSource),
+            // New keys in 0.2: 0.1 saved the palm as the aim and a margin instead of a zoom.
+            aimSource = runCatching { AimSource.valueOf(sp.getString("aimSource2", d.aimSource.name)!!) }.getOrDefault(d.aimSource),
+            zoom = sp.getFloat("zoom", d.zoom).coerceIn(AimConfig.MIN_ZOOM, AimConfig.MAX_ZOOM),
             frontCamera = sp.getBoolean("frontCamera", d.frontCamera),
             highFps = sp.getBoolean("highFps", d.highFps),
             gpu = sp.getBoolean("gpu", d.gpu),
-            showCamera = sp.getBoolean("showCamera", d.showCamera),
+            cameraOpacity = sp.getFloat("cameraOpacity", d.cameraOpacity).coerceIn(0f, 1f),
             debug = sp.getBoolean("debug", d.debug),
             touchFire = sp.getBoolean("touchFire", d.touchFire),
             sound = sp.getBoolean("sound", d.sound),
@@ -70,18 +77,19 @@ class Settings(context: Context) {
             .putString("language", p.language.name)
             .putFloat("flickThreshold", p.flickThreshold)
             .putBoolean("ignoreFolds", p.ignoreFolds)
-            .putFloat("aimMargin", p.aimMargin)
-            .putString("aimSource", p.aimSource.name)
+            .putString("aimSource2", p.aimSource.name)
+            .putFloat("zoom", p.zoom)
             .putBoolean("frontCamera", p.frontCamera)
             .putBoolean("highFps", p.highFps)
             .putBoolean("gpu", p.gpu)
-            .putBoolean("showCamera", p.showCamera)
+            .putFloat("cameraOpacity", p.cameraOpacity)
             .putBoolean("debug", p.debug)
             .putBoolean("touchFire", p.touchFire)
             .putBoolean("sound", p.sound)
             .putBoolean("haptics", p.haptics)
             .putBoolean("autoUpdate", p.autoUpdate)
             .putInt("best", p.best)
+            .remove("aimSource").remove("aimMargin").remove("showCamera")
             .apply()
     }
 }

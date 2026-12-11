@@ -1,11 +1,13 @@
 package app.flickshot.ui
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.TextMeasurer
@@ -15,8 +17,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.flickshot.engine.Enemy
 import app.flickshot.engine.Game
+import app.flickshot.engine.HandFrame
 import app.flickshot.engine.Kind
+import app.flickshot.engine.Lm
 import app.flickshot.engine.Phase
+import app.flickshot.engine.ScreenMapping
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -25,6 +30,19 @@ import kotlin.random.Random
 
 /** What the crosshair looks like this frame. */
 class AimView(val x: Float, val y: Float, val visible: Boolean, val active: Boolean)
+
+/**
+ * The camera frame behind the game, drawn through [map] (the same mapping that puts the
+ * crosshair on the thumb), at [opacity] over black, and the hand found in that same frame
+ * (its skeleton is drawn when [showHand] is on).
+ */
+class CameraLayer(
+    val image: ImageBitmap,
+    val map: ScreenMapping,
+    val opacity: Float,
+    val hand: HandFrame?,
+    val showHand: Boolean,
+)
 
 /** Pre-parsed dot sprites: (col, row, isCore) relative to the centre, in dot pitches. */
 private class Sprite(kind: Kind) {
@@ -46,11 +64,17 @@ private val shakeRng = Random(3)
  * Draws the game. World units are scaled so [Game.W] fills the width; the game's height is
  * set from the canvas so the world matches the screen's shape.
  */
-fun DrawScope.drawGame(game: Game, aim: AimView, text: TextMeasurer, timeS: Float) {
+fun DrawScope.drawGame(game: Game, aim: AimView, text: TextMeasurer, timeS: Float, camera: CameraLayer? = null) {
     val s = size.width / Game.W
     game.resize(size.height / s)
 
     drawRect(C.Black)
+    // Over the camera, the game gets dark halos and the stars fade, so the dots stay readable.
+    val video = if (camera != null && camera.opacity > 0f) camera.opacity else 0f
+    if (camera != null) {
+        if (video > 0f) drawCamera(camera)
+        if (camera.showHand && camera.hand != null) drawHandOnScreen(camera.hand, camera.map)
+    }
     if (game.hurt > 0f) drawRect(C.Red.copy(alpha = 0.28f * game.hurt))
 
     val shake = game.shake
@@ -61,7 +85,7 @@ fun DrawScope.drawGame(game: Game, aim: AimView, text: TextMeasurer, timeS: Floa
         withTransform({ scale(s, s, Offset.Zero) }) {
             // Stars scrolling down: the parallax that makes the field move.
             for (st in game.stars) {
-                val a = 0.18f + 0.22f * st.layer
+                val a = (0.18f + 0.22f * st.layer) * (1f - 0.8f * video)
                 drawCircle(C.White.copy(alpha = a), radius = 1.6f + st.layer * 1.1f, center = Offset(st.x, st.y))
             }
 
@@ -76,7 +100,7 @@ fun DrawScope.drawGame(game: Game, aim: AimView, text: TextMeasurer, timeS: Floa
             // Aim assist: brackets on the enemy a shot would hit now.
             val locked = if (aim.visible && game.phase == Phase.PLAYING) game.assistTarget(aim.x, aim.y) else null
 
-            for (e in game.enemies) drawEnemy(e, timeS, e === locked)
+            for (e in game.enemies) drawEnemy(e, timeS, e === locked, video > 0f)
 
             for (t in game.tracers) {
                 val k = 1f - t.age / Game.TRACER_LIFE
@@ -110,14 +134,56 @@ fun DrawScope.drawGame(game: Game, aim: AimView, text: TextMeasurer, timeS: Floa
                 }
             }
 
-            drawCannon(game, aim)
-            if (game.phase == Phase.PLAYING || game.phase == Phase.PAUSED) drawCrosshair(aim, locked != null)
+            drawCannon(game, aim, video > 0f)
+            if (game.phase == Phase.PLAYING || game.phase == Phase.PAUSED) drawCrosshair(aim, locked != null, video > 0f)
         }
     }
 }
 
-private fun DrawScope.drawEnemy(e: Enemy, timeS: Float, locked: Boolean) {
+/** A soft dark disc that lifts a sprite off the camera image. */
+private fun DrawScope.halo(x: Float, y: Float, r: Float, strength: Float = 0.6f) {
+    drawCircle(
+        Brush.radialGradient(
+            0f to C.Black.copy(alpha = strength),
+            0.6f to C.Black.copy(alpha = strength * 0.75f),
+            1f to Color.Transparent,
+            center = Offset(x, y),
+            radius = r,
+        ),
+        radius = r,
+        center = Offset(x, y),
+    )
+}
+
+/** The camera image, filling the screen through the same mapping as the crosshair. */
+private fun DrawScope.drawCamera(cam: CameraLayer) {
+    val img = cam.image
+    val m = cam.map
+    // Image pixel → screen pixel as an exact float transform (no rounding of a crop rectangle).
+    val left = m.toScreenX(0f) * size.width
+    val top = m.toScreenY(0f) * size.height
+    val kx = (m.toScreenX(1f) - m.toScreenX(0f)) * size.width / img.width
+    val ky = (m.toScreenY(1f) - m.toScreenY(0f)) * size.height / img.height
+    clipRect {
+        withTransform({
+            translate(left, top)
+            scale(kx, ky, Offset.Zero)
+        }) {
+            drawImage(img, alpha = cam.opacity)
+        }
+    }
+}
+
+/** The hand's 21 points over the camera image, where the image shows them. */
+private fun DrawScope.drawHandOnScreen(f: HandFrame, m: ScreenMapping) {
+    drawHand(Lm.BONES, C.White.copy(alpha = 0.8f)) { i ->
+        Offset(m.toScreenX(f.x[i]) * size.width, m.toScreenY(f.y[i]) * size.height)
+    }
+}
+
+private fun DrawScope.drawEnemy(e: Enemy, timeS: Float, locked: Boolean, halo: Boolean) {
     val sp = sprites.getValue(e.kind)
+    if (halo) halo(e.x, e.y, e.r * 1.45f)
     val pitch = 2f * e.r / max(sp.cols, sp.rows)
     val pulse = 1f + 0.06f * sin(timeS * 6f + e.swayPhase)
     val dot = pitch * 0.36f * pulse
@@ -147,9 +213,10 @@ private fun DrawScope.drawEnemy(e: Enemy, timeS: Float, locked: Boolean) {
     }
 }
 
-private fun DrawScope.drawCannon(game: Game, aim: AimView) {
+private fun DrawScope.drawCannon(game: Game, aim: AimView, halo: Boolean) {
     val cx = game.cannonX
     val cy = game.cannonY
+    if (halo) halo(cx, cy - 20f, 130f)
     val angle = atan2(aim.y - cy, aim.x - cx).let { if (it > -0.15f) -0.15f else it }.coerceAtLeast(-Math.PI.toFloat() + 0.15f)
     val len = 70f
     // Barrel: a row of dots towards the aim.
@@ -170,30 +237,43 @@ private fun DrawScope.drawCannon(game: Game, aim: AimView) {
     }
 }
 
-private fun DrawScope.drawCrosshair(aim: AimView, locked: Boolean) {
+private fun DrawScope.drawCrosshair(aim: AimView, locked: Boolean, outline: Boolean) {
     val alpha = if (aim.visible) 1f else 0.25f
-    val color = (if (locked) C.Red else C.White).copy(alpha = alpha)
     val r = if (locked) 38f else 50f
-    drawCircle(color, radius = r, center = Offset(aim.x, aim.y), style = Stroke(width = 5f))
     val gap = r + 8f
     val tick = 22f
-    drawLine(color, Offset(aim.x - gap - tick, aim.y), Offset(aim.x - gap, aim.y), strokeWidth = 5f, cap = StrokeCap.Round)
-    drawLine(color, Offset(aim.x + gap, aim.y), Offset(aim.x + gap + tick, aim.y), strokeWidth = 5f, cap = StrokeCap.Round)
-    drawLine(color, Offset(aim.x, aim.y - gap - tick), Offset(aim.x, aim.y - gap), strokeWidth = 5f, cap = StrokeCap.Round)
-    drawLine(color, Offset(aim.x, aim.y + gap), Offset(aim.x, aim.y + gap + tick), strokeWidth = 5f, cap = StrokeCap.Round)
+    fun shape(color: Color, width: Float) {
+        drawCircle(color, radius = r, center = Offset(aim.x, aim.y), style = Stroke(width = width))
+        drawLine(color, Offset(aim.x - gap - tick, aim.y), Offset(aim.x - gap, aim.y), strokeWidth = width, cap = StrokeCap.Round)
+        drawLine(color, Offset(aim.x + gap, aim.y), Offset(aim.x + gap + tick, aim.y), strokeWidth = width, cap = StrokeCap.Round)
+        drawLine(color, Offset(aim.x, aim.y - gap - tick), Offset(aim.x, aim.y - gap), strokeWidth = width, cap = StrokeCap.Round)
+        drawLine(color, Offset(aim.x, aim.y + gap), Offset(aim.x, aim.y + gap + tick), strokeWidth = width, cap = StrokeCap.Round)
+    }
+    // Over the camera image: a dark outline under the white, so it reads on a bright background.
+    if (outline) {
+        shape(C.Black.copy(alpha = 0.6f * alpha), 11f)
+        drawCircle(C.Black.copy(alpha = 0.6f * alpha), radius = 13f, center = Offset(aim.x, aim.y))
+    }
+    shape((if (locked) C.Red else C.White).copy(alpha = alpha), 5f)
     drawCircle(C.Red.copy(alpha = alpha), radius = 9f, center = Offset(aim.x, aim.y))
 }
 
-/** Lines between the 21 hand points, in a box of [box] at [origin] (points are 0..1 of the image). */
-fun DrawScope.drawHand(xs: FloatArray, ys: FloatArray, origin: Offset, box: Size, bones: IntArray, color: Color) {
-    fun p(i: Int) = Offset(origin.x + xs[i] * box.width, origin.y + ys[i] * box.height)
+/**
+ * Lines between the 21 hand points, [point] giving each one's position on the canvas. The
+ * index and middle fingertips (the flick) are red, the thumb tip (the aim) a ring.
+ */
+fun DrawScope.drawHand(bones: IntArray, color: Color, point: (Int) -> Offset) {
     var i = 0
     while (i < bones.size) {
-        drawLine(color, p(bones[i]), p(bones[i + 1]), strokeWidth = 2.5f, cap = StrokeCap.Round)
+        drawLine(color, point(bones[i]), point(bones[i + 1]), strokeWidth = 3f, cap = StrokeCap.Round)
         i += 2
     }
-    for (k in xs.indices) {
-        val tip = k == 8 || k == 12
-        drawCircle(if (tip) C.Red else C.White, radius = if (tip) 4.5f else 3f, center = p(k))
+    for (k in 0 until Lm.COUNT) {
+        val p = point(k)
+        when (k) {
+            Lm.INDEX_TIP, Lm.MIDDLE_TIP -> drawCircle(C.Red, radius = 7f, center = p)
+            Lm.THUMB_TIP -> drawCircle(C.White, radius = 11f, center = p, style = Stroke(width = 3f))
+            else -> drawCircle(color, radius = 4.5f, center = p)
+        }
     }
 }

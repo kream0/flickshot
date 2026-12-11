@@ -47,7 +47,7 @@ android {
 
     defaultConfig {
         applicationId = "app.flickshot"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 36
         versionCode = releaseVersionCode ?: runNumber
         versionName = releaseVersionName ?: "0.dev.$runNumber"

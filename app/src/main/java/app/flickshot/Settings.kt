@@ -13,6 +13,8 @@ data class Prefs(
     val language: Language = Language.FRENCH,
     /** Fingertip speed that fires (palm lengths / s); lower = more sensitive. */
     val flickThreshold: Float = 7f,
+    /** Folding a finger in (the wind-up) never fires; off, any fast finger move does. */
+    val ignoreFolds: Boolean = true,
     /** Part of the camera image on each side that's out of reach (bigger = less hand travel). */
     val aimMargin: Float = 0.2f,
     val aimSource: AimSource = AimSource.PALM,
@@ -47,6 +49,7 @@ class Settings(context: Context) {
         return Prefs(
             language = runCatching { Language.valueOf(sp.getString("language", d.language.name)!!) }.getOrDefault(d.language),
             flickThreshold = sp.getFloat("flickThreshold", d.flickThreshold),
+            ignoreFolds = sp.getBoolean("ignoreFolds", d.ignoreFolds),
             aimMargin = sp.getFloat("aimMargin", d.aimMargin),
             aimSource = runCatching { AimSource.valueOf(sp.getString("aimSource", d.aimSource.name)!!) }.getOrDefault(d.aimSource),
             frontCamera = sp.getBoolean("frontCamera", d.frontCamera),
@@ -66,6 +69,7 @@ class Settings(context: Context) {
         sp.edit()
             .putString("language", p.language.name)
             .putFloat("flickThreshold", p.flickThreshold)
+            .putBoolean("ignoreFolds", p.ignoreFolds)
             .putFloat("aimMargin", p.aimMargin)
             .putString("aimSource", p.aimSource.name)
             .putBoolean("frontCamera", p.frontCamera)

@@ -79,9 +79,10 @@ fun FlickShotApp(act: MainActivity) {
     val owner = LocalLifecycleOwner.current
 
     // Settings → tracker / camera / language.
-    LaunchedEffect(prefs.flickThreshold, prefs.aimMargin, prefs.aimSource) {
+    LaunchedEffect(prefs.flickThreshold, prefs.ignoreFolds, prefs.aimMargin, prefs.aimSource) {
         act.pipeline.withTracker {
             it.flick.threshold = prefs.flickThreshold
+            it.flick.rejectFolds = prefs.ignoreFolds
             it.aim.margin = prefs.aimMargin
             it.aim.source = prefs.aimSource
         }
@@ -286,6 +287,7 @@ private fun CameraPip(act: MainActivity, prefs: Prefs, frame: Long) {
 private fun DebugInfo(act: MainActivity, stats: PipelineStats, frame: Long) {
     frame
     val (speed, peak, threshold) = act.pipeline.withTracker { Triple(it.detector.speed, it.detector.peak, it.flick.threshold) }
+    val foldPeak = act.pipeline.withTracker { it.detector.foldPeak }
     Column(Modifier.padding(top = 6.dp).width(150.dp), horizontalAlignment = Alignment.End) {
         Text(
             "cam %.0f fps (%s)\nmain %.0f/s · %.0f ms\n%s · %s".format(
@@ -294,18 +296,29 @@ private fun DebugInfo(act: MainActivity, stats: PipelineStats, frame: Long) {
             style = T.Small, textAlign = TextAlign.End,
         )
         Spacer(Modifier.height(4.dp))
-        FlickMeter(speed, peak, threshold, Modifier.fillMaxWidth().height(10.dp))
-        Text("v %.1f · pic %.1f / %.1f".format(speed, peak, threshold), style = T.Small)
+        FlickMeter(speed, peak, threshold, Modifier.fillMaxWidth().height(10.dp), foldPeak)
+        Text(
+            tr("v %.1f · peak %.1f / %.1f\nfold %.1f (ignored)", "v %.1f · pic %.1f / %.1f\nrepli %.1f (ignoré)")
+                .format(speed, peak, threshold, foldPeak),
+            style = T.Small, textAlign = TextAlign.End,
+        )
     }
 }
 
-/** Fingertip speed against the firing threshold (red mark). */
+/**
+ * Fingertip speed against the firing threshold (red mark), with the recent peak (grey mark)
+ * and, below, the peak of a finger folding in, which never fires (dark bar).
+ */
 @Composable
-fun FlickMeter(speed: Float, peak: Float, threshold: Float, modifier: Modifier) {
+fun FlickMeter(speed: Float, peak: Float, threshold: Float, modifier: Modifier, foldPeak: Float = 0f) {
     Canvas(modifier.clip(RoundedCornerShape(5.dp)).background(C.SurfaceHigh)) {
         val max = threshold * 2.5f
         val w = size.width
-        drawRect(C.White, size = Size(w * (speed / max).coerceIn(0f, 1f), size.height))
+        if (foldPeak > 0f) {
+            val fh = size.height * 0.3f
+            drawRect(C.Faint, topLeft = Offset(0f, size.height - fh), size = Size(w * (foldPeak / max).coerceIn(0f, 1f), fh))
+        }
+        drawRect(C.White, size = Size(w * (speed / max).coerceIn(0f, 1f), size.height * 0.7f))
         val px = w * (peak / max).coerceIn(0f, 1f)
         drawRect(C.Dim, topLeft = Offset(px - 1.5f, 0f), size = Size(3f, size.height))
         val tx = w * (threshold / max)

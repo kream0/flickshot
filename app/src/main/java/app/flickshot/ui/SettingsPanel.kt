@@ -63,6 +63,7 @@ fun SettingsPanel(act: MainActivity, prefs: Prefs, update: UpdateState, frame: L
             Section(tr("FLICK", "FLICK"))
             frame
             val (speed, peak) = act.pipeline.withTracker { it.detector.speed to it.detector.peak }
+            val foldPeak = act.pipeline.withTracker { it.detector.foldPeak }
             Text(
                 tr(
                     "Flick a few times: the bar must pass the red mark. Move your hand around to aim: it must stay below.",
@@ -71,9 +72,12 @@ fun SettingsPanel(act: MainActivity, prefs: Prefs, update: UpdateState, frame: L
                 style = T.Small,
             )
             Spacer(Modifier.height(10.dp))
-            FlickMeter(speed, peak, prefs.flickThreshold, Modifier.fillMaxWidth().height(14.dp))
+            FlickMeter(speed, peak, prefs.flickThreshold, Modifier.fillMaxWidth().height(14.dp), foldPeak)
             Spacer(Modifier.height(4.dp))
-            Text(tr("peak %.1f".format(peak), "pic %.1f".format(peak)), style = T.Small)
+            Text(
+                tr("peak %.1f · fold %.1f (ignored)", "pic %.1f · repli %.1f (ignoré)").format(peak, foldPeak),
+                style = T.Small,
+            )
             SliderRow(
                 label = tr("Trigger", "Déclenchement"),
                 value = prefs.flickThreshold,
@@ -81,6 +85,14 @@ fun SettingsPanel(act: MainActivity, prefs: Prefs, update: UpdateState, frame: L
                 display = "%.1f".format(prefs.flickThreshold),
                 hint = tr("lower = more sensitive", "plus bas = plus sensible"),
             ) { v -> set { it.copy(flickThreshold = v) } }
+            Toggle(tr("Ignore fingers folding in", "Ignorer le doigt qui se replie"), prefs.ignoreFolds) { v -> set { it.copy(ignoreFolds = v) } }
+            Text(
+                tr(
+                    "On: only snapping a finger out (or the hand sideways) fires, not the wind-up. Off: any fast finger move fires, a trigger pull too.",
+                    "Activé : seul le doigt qui se détend (ou la main sur le côté) tire, pas l'armement. Désactivé : tout mouvement rapide du doigt tire, une gâchette aussi.",
+                ),
+                style = T.Small,
+            )
 
             Section(tr("AIM", "VISÉE"))
             SliderRow(

@@ -19,7 +19,8 @@ Everything is hands-free: a flick starts the game and restarts it after a game o
 
 The **⋯** button (top right) pauses the game and opens the settings:
 
-- **Flick → Trigger:** the speed a fingertip must reach to fire. The meter above it shows your fingertip speed live, with your peak and the trigger as a red mark: flick a few times, the bar must pass the mark; move your hand around to aim, it must stay below.
+- **Flick → Trigger:** the speed a fingertip must reach to fire. The meter above it shows your fingertip speed live, with your peak and the trigger as a red mark: flick a few times, the bar must pass the mark; move your hand around to aim, it must stay below. The thin dark bar under it is a finger folding in, which never fires.
+- **Flick → Ignore fingers folding in** (on by default): only snapping a finger out, or the hand sideways, fires; the wind-up of a pichenette doesn't. Off, any fast finger move fires, a trigger-pull curl or a hand snapping towards the screen too (but so can the wind-up).
 - **Aim → Hand travel:** how much of the camera image covers the screen (less = smaller hand movements). The camera preview shows that area as a frame. **Aim with:** palm (steadier) or index fingertip (finer).
 - **Camera:** front or back, fastest frame rate (60 fps where the camera allows it: a flick lasts about 60 ms, so more frames make it easier to catch), hand model on GPU or CPU, camera preview, technical info (camera fps, hand results per second, inference time, live flick meter).
 - **Game:** fire by touch too, sounds, vibrations, language (French by default, or English).

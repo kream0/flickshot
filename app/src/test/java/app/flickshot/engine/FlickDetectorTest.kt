@@ -16,6 +16,7 @@ class FlickDetectorTest {
      */
     private fun run(
         durationMs: Long,
+        config: FlickConfig = FlickConfig(),
         fps: Int = 30,
         noise: Float = 0.002f,
         depthNoise: Float = noise * 2f,
@@ -27,7 +28,7 @@ class FlickDetectorTest {
         pose: SyntheticHand.(Long) -> Unit,
     ): Run {
         val hand = SyntheticHand(seed, noise, depthNoise)
-        val tracker = HandTracker(FlickConfig(), aim)
+        val tracker = HandTracker(config, aim)
         val shots = ArrayList<Shot>()
         val rng = kotlin.random.Random(seed)
         var maxSpeed = 0f
@@ -247,6 +248,41 @@ class FlickDetectorTest {
         val windUp = run(1500) { t -> sideView = true; windUpAndSnap(t, at = 400, curlMs = 170, snapAt = 570) }
         assertEquals("edge-on wind-up + snap: ${windUp.shots}", 1, windUp.shots.size)
         assertTrue("fired at ${windUp.shots[0].timeMs}", windUp.shots[0].timeMs >= 570)
+    }
+
+    @Test
+    fun sidewaysHandSnapAndBackFiresOnce() {
+        for (back in listOf(150L, 300L)) {
+            val r = run(1500) { t ->
+                tilt = when {
+                    t < 600 -> 0f
+                    t < 670 -> -0.8f * (t - 600) / 70f
+                    t < 670 + back -> -0.8f + 0.8f * (t - 670) / back
+                    else -> 0f
+                }
+            }
+            assertEquals("back in $back ms: ${r.shots}", 1, r.shots.size)
+        }
+    }
+
+    @Test
+    fun triggerPullCurlOnlyFiresWithFoldRejectionOff() {
+        // Curling the index fast like pulling a trigger.
+        val pose: SyntheticHand.(Long) -> Unit = { t -> indexCurl = ((t - 600).coerceIn(0, 80)) / 80f }
+        assertEquals(0, run(1500, pose = pose).shots.size)
+        assertEquals(1, run(1500, config = FlickConfig(rejectFolds = false), pose = pose).shots.size)
+        // The tracker still reports the fold, so the overlay can show it.
+        val hand = SyntheticHand(1, 0.001f)
+        val det = FlickDetector()
+        var foldPeak = 0f
+        var t = 0L
+        while (t < 1000) {
+            hand.pose(t)
+            det.update(t, hand.frame(t))
+            foldPeak = maxOf(foldPeak, det.foldPeak)
+            t += 33
+        }
+        assertTrue("fold peak $foldPeak", foldPeak > FlickConfig().threshold)
     }
 
     @Test

@@ -26,6 +26,11 @@ class FlickConfig(
     /** Faster than this is a tracking glitch (landmarks jumping), not a hand. */
     var maxPlausible: Float = 60f,
     /**
+     * Ignore fingers folding in (the wind-up of a pichenette, the finger coming back). Off, any
+     * fast finger move fires, including a trigger-pull curl or a hand snapping towards the screen.
+     */
+    var rejectFolds: Boolean = true,
+    /**
      * A fingertip moving mostly towards the wrist is a finger folding (the wind-up of a
      * pichenette), not a flick: ignored when its inward speed is more than this part of its speed.
      */
@@ -87,6 +92,13 @@ class FlickDetector(val config: FlickConfig = FlickConfig()) {
         private set
     private var peakMs = 0L
 
+    /** Speed of a finger folding in (ignored for firing), and its recent peak. */
+    var foldSpeed = 0f
+        private set
+    var foldPeak = 0f
+        private set
+    private var foldPeakMs = 0L
+
     val armed: Boolean get() = sawQuiet
 
     fun reset() {
@@ -101,9 +113,11 @@ class FlickDetector(val config: FlickConfig = FlickConfig()) {
     /** Feed one camera frame: [frame] is null when no hand was found in it. */
     fun update(timeMs: Long, frame: HandFrame?): FlickHit? {
         if (timeMs - peakMs > PEAK_HOLD_MS) peak = 0f
+        if (timeMs - foldPeakMs > PEAK_HOLD_MS) foldPeak = 0f
         if (frame == null) {
             if (timeMs - lastSeenMs > config.maxGapMs) reset()
             speed = 0f
+            foldSpeed = 0f
             return null
         }
         if (timeMs - lastSeenMs > config.maxGapMs) reset()
@@ -132,6 +146,7 @@ class FlickDetector(val config: FlickConfig = FlickConfig()) {
         }
         if (ref == null || timeMs - ref.t > config.maxGapMs) {
             speed = 0f
+            foldSpeed = 0f
             return null
         }
         val dt = (timeMs - ref.t) / 1000f
@@ -149,7 +164,7 @@ class FlickDetector(val config: FlickConfig = FlickConfig()) {
             val v = sqrt(dx * dx + dy * dy + dz * dz) / dt
             val radial = (length(rel, o) - length(ref.rel, o)) / dt
             val bending = (bend[f] - ref.bend[f]) / dt // NaN (unreadable) compares false
-            if (radial < -config.foldRatio * v || bending > config.foldBendRate) {
+            if (config.rejectFolds && (radial < -config.foldRatio * v || bending > config.foldBendRate)) {
                 folding = maxOf(folding, v)
                 continue
             }
@@ -159,11 +174,16 @@ class FlickDetector(val config: FlickConfig = FlickConfig()) {
                 bestDy = dy
             }
         }
-        // The meter shows what can fire: folding a finger in never does.
+        // The meter shows what can fire; folds are shown apart (they never fire).
         speed = best
+        foldSpeed = folding
         if (best > peak) {
             peak = best
             peakMs = timeMs
+        }
+        if (folding > foldPeak) {
+            foldPeak = folding
+            foldPeakMs = timeMs
         }
 
         if (framesSinceAcquire <= config.warmupFrames) return null

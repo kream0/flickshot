@@ -140,6 +140,10 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/flickshot.apk
           ls -la dist
+          # The hand model must be stored uncompressed (MediaPipe maps it from the APK).
+          unzip -lv dist/flickshot.apk | grep -E "hand_landmarker.task|lib/" || true
+          ZIPALIGN=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)zipalign
+          "$ZIPALIGN" -c -P 16 4 dist/flickshot.apk && echo "16 KB page alignment: OK" || echo "::warning::APK not 16 KB aligned"
 
       - uses: actions/upload-artifact@v7
         with:

@@ -88,6 +88,7 @@ class HandPipeline(private val context: Context) {
     private var landmarker: HandLandmarker? = null
     private var delegateName = ""
     private var lastTs = 0L
+    private var tsOffset = 0L
     private var front = true
     @Volatile private var wantGpu = true
     @Volatile private var rebuild = false
@@ -225,8 +226,13 @@ class HandPipeline(private val context: Context) {
                 image.close()
                 return
             }
-            var ts = image.imageInfo.timestamp / 1_000_000L
-            if (ts <= lastTs) ts = lastTs + 1
+            // MediaPipe needs increasing timestamps; keep the camera's own spacing (the flick
+            // speeds depend on it) and only shift the clock if it ever goes backwards (camera switch).
+            var ts = image.imageInfo.timestamp / 1_000_000L + tsOffset
+            if (ts <= lastTs) {
+                tsOffset += lastTs + 1 - ts
+                ts = lastTs + 1
+            }
             lastTs = ts
             val rotation = image.imageInfo.rotationDegrees
             // toBitmap() handles the row padding of RGBA buffers.

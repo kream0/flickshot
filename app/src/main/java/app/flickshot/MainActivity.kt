@@ -1,9 +1,11 @@
 package app.flickshot
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -37,6 +39,17 @@ class MainActivity : ComponentActivity() {
     /** Camera permission: null = not asked yet / pending. */
     val cameraGranted = mutableStateOf<Boolean?>(null)
 
+    /**
+     * The phone is locked (with lock mode on, the game is then shown over the lock screen).
+     * Re-read on resume and about once a second by the game loop.
+     */
+    val locked = mutableStateOf(false)
+    /** Uptime (ms) of the last onResume: waking the screen over the lock screen counts. */
+    var resumedUptime = 0L
+        private set
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private var keepingScreenOn = true
+
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraGranted.value = granted
     }
@@ -52,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
         settings = Settings(this)
         L10n.french = settings.current.language == Language.FRENCH
+        setLockMode(settings.current.lockMode)
         pipeline = HandPipeline(this)
         sfx = Sfx(this)
         haptics = Haptics(this)
@@ -69,8 +83,36 @@ class MainActivity : ComponentActivity() {
 
     fun requestCamera() = askCamera.launch(Manifest.permission.CAMERA)
 
+    /** Lock mode: show the game over the lock screen when it's the app in front as the phone locks. */
+    fun setLockMode(on: Boolean) = setShowWhenLocked(on)
+
+    fun refreshLocked() {
+        val now = runCatching { keyguard?.isKeyguardLocked == true }.getOrDefault(false)
+        if (locked.value != now) locked.value = now
+    }
+
+    /** Asks the system to unlock (fingerprint, PIN…); the game stays in front once unlocked. */
+    fun unlock() {
+        val km = keyguard ?: return
+        km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = refreshLocked()
+            override fun onDismissCancelled() = refreshLocked()
+            override fun onDismissError() = refreshLocked()
+        })
+    }
+
+    /** Over the lock screen the screen is let go when nobody plays, so it can turn itself off. */
+    fun keepScreenOn(on: Boolean) {
+        if (on == keepingScreenOn) return
+        keepingScreenOn = on
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     override fun onResume() {
         super.onResume()
+        resumedUptime = SystemClock.uptimeMillis()
+        refreshLocked()
         updater.checkIfDue()
     }
 

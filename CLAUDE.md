@@ -35,6 +35,11 @@
   frame the landmarks came from, published with them under the tracker lock: keep it that way
   (no separate CameraX Preview stream, which would drift from the landmarks). The zoom's floor
   is checked in `AimTest` (whole hand in view at the playfield's corners).
+- Lock mode: the activity is shown over the keyguard (`setShowWhenLocked`, switched at runtime
+  from the pref) while `KeyguardManager.isKeyguardLocked`. There, nothing that matters is
+  reachable (no settings, no update install), taps never fire, and the screen is let go after
+  30 s without a hand or touch. Apps can't draw over the real lock screen, and the camera stops
+  with the screen.
 - A pref whose meaning or default changes gets a new SharedPreferences key (0.2 moved to
   `aimSource2`, `zoom`, `cameraOpacity`), since `save()` writes every key.
 - Hand tracking quality can't be tested here: when tuning the flick, change the engine, add a

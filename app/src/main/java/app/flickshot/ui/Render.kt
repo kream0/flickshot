@@ -60,15 +60,25 @@ private class Sprite(kind: Kind) {
 private val sprites = Kind.entries.associateWith { Sprite(it) }
 private val shakeRng = Random(3)
 
+/** How bright the enemies are in the lock-screen look: there, but only just. */
+private const val GHOST = 0.26f
+
 /**
  * Draws the game. World units are scaled so [Game.W] fills the width; the game's height is
  * set from the canvas so the world matches the screen's shape.
+ *
+ * [ghost] is the look over the lock screen: black, the crosshair, faint enemies and shots,
+ * nothing else (no camera, stars, base line, cannon or score popups).
  */
-fun DrawScope.drawGame(game: Game, aim: AimView, text: TextMeasurer, timeS: Float, camera: CameraLayer? = null) {
+fun DrawScope.drawGame(game: Game, aim: AimView, text: TextMeasurer, timeS: Float, camera: CameraLayer? = null, ghost: Boolean = false) {
     val s = size.width / Game.W
     game.resize(size.height / s)
 
     drawRect(C.Black)
+    if (ghost) {
+        drawGhost(game, aim, s, timeS)
+        return
+    }
     // Over the camera, the game gets dark halos and the stars fade, so the dots stay readable.
     val video = if (camera != null && camera.opacity > 0f) camera.opacity else 0f
     if (camera != null) {
@@ -140,6 +150,25 @@ fun DrawScope.drawGame(game: Game, aim: AimView, text: TextMeasurer, timeS: Floa
     }
 }
 
+private fun DrawScope.drawGhost(game: Game, aim: AimView, s: Float, timeS: Float) {
+    if (game.hurt > 0f) drawRect(C.Red.copy(alpha = 0.1f * game.hurt))
+    withTransform({ scale(s, s, Offset.Zero) }) {
+        val locked = if (aim.visible && game.phase == Phase.PLAYING) game.assistTarget(aim.x, aim.y) else null
+        for (e in game.enemies) drawEnemy(e, timeS, e === locked, halo = false, alpha = GHOST)
+        for (t in game.tracers) {
+            val k = (1f - t.age / Game.TRACER_LIFE) * 0.45f
+            drawLine(C.White.copy(alpha = k), Offset(t.x0, t.y0), Offset(t.x1, t.y1), strokeWidth = 4f, cap = StrokeCap.Round)
+        }
+        for (p in game.particles) {
+            val k = (1f - p.age / p.life) * 0.35f
+            drawCircle((if (p.red) C.Red else C.White).copy(alpha = k), radius = p.size * 0.6f, center = Offset(p.x, p.y))
+        }
+        // The crosshair whenever a hand is seen, so it's clear the game is listening (a flick
+        // starts and restarts it here too); dimmed while the hand is lost mid-game.
+        if (aim.visible || game.phase == Phase.PLAYING || game.phase == Phase.PAUSED) drawCrosshair(aim, locked != null, outline = false)
+    }
+}
+
 /** A soft dark disc that lifts a sprite off the camera image. */
 private fun DrawScope.halo(x: Float, y: Float, r: Float, strength: Float = 0.6f) {
     drawCircle(
@@ -181,24 +210,26 @@ private fun DrawScope.drawHandOnScreen(f: HandFrame, m: ScreenMapping) {
     }
 }
 
-private fun DrawScope.drawEnemy(e: Enemy, timeS: Float, locked: Boolean, halo: Boolean) {
+private fun DrawScope.drawEnemy(e: Enemy, timeS: Float, locked: Boolean, halo: Boolean, alpha: Float = 1f) {
     val sp = sprites.getValue(e.kind)
     if (halo) halo(e.x, e.y, e.r * 1.45f)
+    // Faint enemies keep their red core a bit brighter, so they read as enemies.
+    val coreAlpha = if (alpha < 1f) (alpha * 1.6f).coerceAtMost(1f) else 1f
     val pitch = 2f * e.r / max(sp.cols, sp.rows)
     val pulse = 1f + 0.06f * sin(timeS * 6f + e.swayPhase)
     val dot = pitch * 0.36f * pulse
     val flash = e.flash > 0f
     for ((cx, cy, core) in sp.dots) {
         val color = when {
-            flash -> C.Red
-            core -> C.Red
-            else -> C.White
+            flash -> C.Red.copy(alpha = coreAlpha)
+            core -> C.Red.copy(alpha = coreAlpha)
+            else -> C.White.copy(alpha = alpha)
         }
         drawCircle(color, radius = dot, center = Offset(e.x + cx * pitch, e.y + cy * pitch))
     }
     // Damage: the brute loses brightness as it loses hit points.
     if (e.hp < e.kind.hp) {
-        drawCircle(C.Black.copy(alpha = 0.35f * (1f - e.hp.toFloat() / e.kind.hp)), radius = e.r, center = Offset(e.x, e.y))
+        if (alpha >= 1f) drawCircle(C.Black.copy(alpha = 0.35f * (1f - e.hp.toFloat() / e.kind.hp)), radius = e.r, center = Offset(e.x, e.y))
     }
     if (locked) {
         val r = e.r + 18f
@@ -207,8 +238,9 @@ private fun DrawScope.drawEnemy(e: Enemy, timeS: Float, locked: Boolean, halo: B
         for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
             val cx = e.x + sx * r
             val cy = e.y + sy * r
-            drawLine(C.Red, Offset(cx, cy), Offset(cx - sx * l, cy), strokeWidth = w, cap = StrokeCap.Round)
-            drawLine(C.Red, Offset(cx, cy), Offset(cx, cy - sy * l), strokeWidth = w, cap = StrokeCap.Round)
+            val bracket = C.Red.copy(alpha = coreAlpha)
+            drawLine(bracket, Offset(cx, cy), Offset(cx - sx * l, cy), strokeWidth = w, cap = StrokeCap.Round)
+            drawLine(bracket, Offset(cx, cy), Offset(cx, cy - sy * l), strokeWidth = w, cap = StrokeCap.Round)
         }
     }
 }

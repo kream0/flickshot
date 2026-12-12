@@ -40,6 +40,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
@@ -64,6 +65,10 @@ import kotlin.math.min
 
 /** How long without a hand before the game pauses. */
 private const val HAND_GRACE_MS = 700L
+/** Over the lock screen, the screen may turn off after this long without a hand or a touch. */
+private const val LOCK_IDLE_MS = 30_000L
+/** How long a tap shows the score and the unlock button over the lock screen. */
+private const val REVEAL_MS = 4_000L
 
 @Composable
 fun FlickShotApp(act: MainActivity) {
@@ -87,6 +92,7 @@ fun FlickShotApp(act: MainActivity) {
         if (granted == true) act.pipeline.bind(owner, prefs.frontCamera, prefs.highFps)
     }
     LaunchedEffect(prefs.language) { L10n.french = prefs.language == Language.FRENCH }
+    LaunchedEffect(prefs.lockMode) { act.setLockMode(prefs.lockMode) }
 
     val game = remember { Game(best = prefs.best) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -95,6 +101,18 @@ fun FlickShotApp(act: MainActivity) {
     val handMode = granted == true && stats.error == null
     val currentPrefs by rememberUpdatedState(prefs)
     val currentHandMode by rememberUpdatedState(handMode)
+
+    // Lock mode, phone locked: the game is shown over the lock screen. Black, the crosshair and
+    // faint enemies only; a tap shows the score and an unlock button for a few seconds, and
+    // never fires (the phone may be touched by accident). Settings and updates wait for unlock.
+    val overLock = prefs.lockMode && act.locked.value
+    val currentOverLock by rememberUpdatedState(overLock)
+    var revealUntil by remember { mutableLongStateOf(0L) }
+    var lastTouch by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(overLock) {
+        if (overLock) settingsOpen = false
+        revealUntil = 0L
+    }
 
     fun feedback(ev: GameEvent) {
         val p = currentPrefs
@@ -117,6 +135,8 @@ fun FlickShotApp(act: MainActivity) {
             is GameEvent.GameOver -> {
                 sfx?.play(Sound.OVER)
                 if (ev.newBest) act.settings.update { it.copy(best = ev.score) }
+                // Over the lock screen, the score shows by itself at the end of a game.
+                if (currentOverLock) revealUntil = SystemClock.uptimeMillis() + REVEAL_MS
             }
             GameEvent.Started -> sfx?.play(Sound.START, 0.7f)
         }
@@ -125,10 +145,20 @@ fun FlickShotApp(act: MainActivity) {
     // The game loop: one step per displayed frame.
     LaunchedEffect(Unit) {
         var last = 0L
+        var lockCheck = 0L
         while (true) {
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0f else (now - last) / 1e9f
                 last = now
+                val up = SystemClock.uptimeMillis()
+                if (up - lockCheck > 1000) {
+                    lockCheck = up
+                    act.refreshLocked()
+                }
+                // Over the lock screen, keep the screen on only while someone plays: a phone woken
+                // in a pocket mustn't keep the screen and the camera running.
+                val active = maxOf(act.pipeline.lastHandUptime, lastTouch, act.resumedUptime)
+                act.keepScreenOn(!currentOverLock || up - active < LOCK_IDLE_MS)
                 val shots = act.pipeline.drainShots()
                 if (!settingsOpen) {
                     val present = !currentHandMode || SystemClock.uptimeMillis() - act.pipeline.lastHandUptime < HAND_GRACE_MS
@@ -149,6 +179,11 @@ fun FlickShotApp(act: MainActivity) {
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTapGestures { pos ->
+                        lastTouch = SystemClock.uptimeMillis()
+                        if (currentOverLock) {
+                            revealUntil = lastTouch + REVEAL_MS
+                            return@detectTapGestures
+                        }
                         val s = size.width / Game.W
                         val w = Offset(pos.x / s, pos.y / s)
                         when (game.phase) {
@@ -184,26 +219,80 @@ fun FlickShotApp(act: MainActivity) {
             } else {
                 AimView(touchAim.x, touchAim.y, true, true)
             }
-            drawGame(game, aim, text, frameNanos / 1e9f, camera)
+            if (overLock) drawGame(game, aim, text, frameNanos / 1e9f, ghost = true)
+            else drawGame(game, aim, text, frameNanos / 1e9f, camera)
         }
 
-        Hud(game, frameNanos, onSettings = { settingsOpen = true })
+        if (overLock) {
+            LockReveal(act, game, stats, revealUntil, frameNanos)
+        } else {
+            Hud(game, frameNanos, onSettings = { settingsOpen = true })
 
-        Column(
-            Modifier
-                .align(Alignment.TopEnd)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = 64.dp, end = 12.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            if (prefs.debug) DebugInfo(act, stats, frameNanos)
+            Column(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 64.dp, end = 12.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                if (prefs.debug) DebugInfo(act, stats, frameNanos)
+            }
+
+            PhaseOverlay(act, game, prefs, granted, stats, handMode, frameNanos)
+
+            UpdateBanner(act, update, Modifier.align(Alignment.BottomCenter))
+
+            if (settingsOpen) SettingsPanel(act, prefs, update, frameNanos, onClose = { settingsOpen = false })
         }
+    }
+}
 
-        PhaseOverlay(act, game, prefs, granted, stats, handMode, frameNanos)
-
-        UpdateBanner(act, update, Modifier.align(Alignment.BottomCenter))
-
-        if (settingsOpen) SettingsPanel(act, prefs, update, frameNanos, onClose = { settingsOpen = false })
+/**
+ * Over the lock screen: nothing until a tap (or the end of a game), then for a few seconds the
+ * score, the lives, a hint and a button that asks the system to unlock.
+ */
+@Composable
+private fun LockReveal(act: MainActivity, game: Game, stats: PipelineStats, until: Long, frame: Long) {
+    frame
+    val left = until - SystemClock.uptimeMillis()
+    if (left <= 0) return
+    val alpha = (left / 500f).coerceIn(0f, 1f)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 28.dp, vertical = 48.dp)
+            .graphicsLayer { this.alpha = alpha },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        if (game.phase == Phase.OVER) Text("GAME OVER", style = T.Mid.copy(color = C.Red))
+        Text("${game.score}", style = T.Big)
+        Text(tr("BEST ${game.best}", "RECORD ${game.best}"), style = T.Label)
+        if (game.phase == Phase.PLAYING || game.phase == Phase.PAUSED) {
+            Spacer(Modifier.height(10.dp))
+            Row {
+                repeat(Game.MAX_LIVES) { i ->
+                    Box(
+                        Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(if (i < game.lives) C.Red else C.Outline),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        val hint = when {
+            stats.error != null -> stats.error
+            game.phase == Phase.PAUSED -> tr("Show your hand to the camera", "Montre ta main à la caméra")
+            game.phase == Phase.PLAYING -> tr("Phone locked", "Téléphone verrouillé")
+            else -> tr("Flick to play", "Flick pour jouer")
+        }
+        Text(hint, style = T.Small, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(18.dp))
+        Pill(tr("UNLOCK", "DÉVERROUILLER"), onClick = act::unlock)
     }
 }
 

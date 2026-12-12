@@ -149,6 +149,16 @@ fun SettingsPanel(act: MainActivity, prefs: Prefs, update: UpdateState, frame: L
                 prefs.language,
             ) { v -> set { it.copy(language = v) } }
 
+            Section(tr("LOCK MODE", "MODE VERROUILLÉ"))
+            Toggle(tr("Play with the phone locked", "Jouer téléphone verrouillé"), prefs.lockMode) { v -> set { it.copy(lockMode = v) } }
+            Text(
+                tr(
+                    "Start the game, lock the phone with the power button, then wake the screen: the game shows instead of the lock screen, on black with only the crosshair and faint enemies, and the phone stays locked. A flick starts a game; a tap shows the score and an UNLOCK button. With no hand for 30 s the screen turns off.",
+                    "Lance le jeu, verrouille le téléphone avec le bouton marche/arrêt, puis rallume l'écran : le jeu s'affiche à la place de l'écran de verrouillage, sur fond noir avec seulement le viseur et des ennemis à peine visibles, et le téléphone reste verrouillé. Un flick lance une partie ; une touche affiche le score et un bouton DÉVERROUILLER. Sans main pendant 30 s, l'écran s'éteint.",
+                ),
+                style = T.Small,
+            )
+
             Section(tr("UPDATES", "MISES À JOUR"))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

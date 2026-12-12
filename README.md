@@ -15,6 +15,16 @@ Enemies scroll down from the top; each one that reaches the dotted line at the b
 
 Everything is hands-free: a flick starts the game and restarts it after a game over. If the hand leaves the camera, the game pauses until it comes back. Without camera access the game is played by touch.
 
+## Lock mode
+
+Settings → **Lock mode → Play with the phone locked**. Start the game, lock the phone with the power button, then wake the screen: instead of the lock screen, the game shows on a black screen with only the crosshair and faint enemies (and faint shots). The phone stays locked: no notifications or apps, and swiping home or pressing back brings back the real lock screen.
+
+- A flick starts and restarts games as usual. A tap never fires there (the phone may be touched by accident): it shows the score, the lives and an **UNLOCK** button for a few seconds (the system then asks for the fingerprint or PIN, and the game carries on unlocked). The score also shows at the end of a game.
+- Settings, the technical info and update installs wait until the phone is unlocked.
+- With no hand and no touch for 30 s, the screen is allowed to turn off as usual (the camera stops with it).
+
+Android doesn't let an app draw on top of the real lock screen, and the camera can't run with the screen off: the game *replaces* the lock screen while the phone stays locked, and "black" is a lit screen drawing black (almost nothing lit on an OLED screen).
+
 ## Settings
 
 The **⋯** button (top right) pauses the game and opens the settings:
@@ -24,6 +34,7 @@ The **⋯** button (top right) pauses the game and opens the settings:
 - **Aim → Aim with:** thumb (the default), index fingertip or palm. **Camera zoom:** how much the camera image is enlarged to fill the screen, and the hand with it. Higher = less hand travel to cross the screen, but the hand leaves the camera's view sooner at the edges (×1.55 by default: in a simulation with a typical front camera's field of view, a whole hand stays in view down to about 40 cm with the thumb in any corner of the playfield; not yet checked on the phone).
 - **Camera:** front or back, fastest frame rate (60 fps where the camera allows it: a flick lasts about 60 ms, so more frames make it easier to catch), hand model on GPU or CPU, **camera behind the game** (brightness of the camera image, 60 % by default, 0 % = black background), technical info (camera fps, hand results per second, inference time, live flick meter, and the hand's 21 points drawn over the camera image).
 - **Game:** fire by touch too, sounds, vibrations, language (French by default, or English).
+- **Lock mode:** play with the phone locked (see above).
 - **Updates.**
 
 ## How the flick is detected
@@ -49,7 +60,7 @@ The camera image and the crosshair go through the same mapping (`ScreenMapping` 
 | Game (enemies, waves, aim assist, score) | `engine/Game.kt` |
 | Camera → MediaPipe (CameraX RGBA frames about 800×600, upright and mirrored, live-stream mode, GPU with CPU fallback, 60 fps when available; each frame published with its landmarks) | `hand/HandPipeline.kt` |
 | Drawing (camera background, dot-matrix sprites with dark halos, crosshair, tracers, hand points) | `ui/Render.kt` |
-| Screens, HUD, settings | `ui/App.kt`, `ui/SettingsPanel.kt` |
+| Screens, HUD, settings, lock mode (shown over the lock screen with `setShowWhenLocked`) | `ui/App.kt`, `ui/SettingsPanel.kt`, `MainActivity.kt` |
 | Sound effects (synthesised at start-up, no audio files) and vibrations | `fx/Sfx.kt` |
 | Self-updater | `update/Updater.kt` |
 

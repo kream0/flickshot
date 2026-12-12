@@ -31,6 +31,11 @@ data class Prefs(
     /** On while the game is a proof of concept: the numbers are what tuning needs. */
     val debug: Boolean = true,
     val touchFire: Boolean = false,
+    /**
+     * Lock mode: the game shows over the lock screen (the phone stays locked), on black with
+     * only the crosshair and faint enemies.
+     */
+    val lockMode: Boolean = false,
     val sound: Boolean = true,
     val haptics: Boolean = true,
     val autoUpdate: Boolean = true,
@@ -65,6 +70,7 @@ class Settings(context: Context) {
             cameraOpacity = sp.getFloat("cameraOpacity", d.cameraOpacity).coerceIn(0f, 1f),
             debug = sp.getBoolean("debug", d.debug),
             touchFire = sp.getBoolean("touchFire", d.touchFire),
+            lockMode = sp.getBoolean("lockMode", d.lockMode),
             sound = sp.getBoolean("sound", d.sound),
             haptics = sp.getBoolean("haptics", d.haptics),
             autoUpdate = sp.getBoolean("autoUpdate", d.autoUpdate),
@@ -85,6 +91,7 @@ class Settings(context: Context) {
             .putFloat("cameraOpacity", p.cameraOpacity)
             .putBoolean("debug", p.debug)
             .putBoolean("touchFire", p.touchFire)
+            .putBoolean("lockMode", p.lockMode)
             .putBoolean("sound", p.sound)
             .putBoolean("haptics", p.haptics)
             .putBoolean("autoUpdate", p.autoUpdate)
